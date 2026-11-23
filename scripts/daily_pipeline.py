@@ -30,7 +30,7 @@ lunchflow_account_ids = []  # defaults to running all.
 llm_model = "ollama"  # need to be one of claude/ollama. CI sets LLM_MODEL=claude.
 dry_run = False  # estimate only: fetches transactions, no LLM calls, no uploads
 max_llm_cost_usd = float(
-    os.getenv("MAX_LLM_COST_USD", "0.05")
+    os.getenv("MAX_LLM_COST_USD", "0.01")
 )  # abort if the worst-case estimate is above this
 
 
