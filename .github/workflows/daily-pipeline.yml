@@ -12,10 +12,11 @@ on:
         type: boolean
         default: true
 
-  # Every 6 hours: 00:00, 06:00, 12:00, 18:00 UTC (cron is always UTC on GitHub).
+  # Every 6 hours at :21 past: 00:21, 06:21, 12:21, 18:21 UTC (cron is always UTC on GitHub).
+  # Off the top of the hour, when GitHub is busiest and most likely to delay or drop runs.
   # GitHub may start scheduled runs a few minutes late when its runners are busy.
   schedule:
-    - cron: "0 0,6,12,18 * * *"
+    - cron: "21 0,6,12,18 * * *"
 
 # read only perms to repo.
 permissions:
