@@ -32,9 +32,10 @@ import {
   setSearch,
 } from './filters.js';
 import { indexEvents } from './forecast.js';
+import { loadTripBudgets } from './trip-budgets.js';
 import { providePalette } from './palette.js';
 import { accountById, finishLoading, openingSearch, showLoadError, state } from './state.js';
-import { initBudgetStrip, initPaceFixedToggle, renderStats } from './stats.js';
+import { initBudgetStrip, initPaceToggles, renderStats } from './stats.js';
 import { initSync } from './sync.js';
 import { initTableEditing, initTableExport, renderTable } from './table.js';
 import { initTheme, toggleTheme } from './theme.js';
@@ -119,9 +120,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     initUserDrill();
     initUserMode();
     initBudgetStrip();
-    initPaceFixedToggle();
+    initPaceToggles();
     initBudgetEditor();
     loadMonthlyBudgets(); // this device's copy now, Supabase's when it arrives
+    loadTripBudgets(() => scheduleRender('stats', 'trend', 'budget')); // trips' budgets for Holidays, likewise
 
     // Quick find (⌘K) can change month, search the table and filter it here in place.
     providePalette({

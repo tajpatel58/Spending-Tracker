@@ -25,7 +25,8 @@ const unlisten = (list) => (listeners.get(list) || []).forEach(([type, fn]) => l
 /**
  * Draws `rows` — [{ key, label, color, icon?, value, spent, planned?, fallback?, locked? }] —
  * into `list` (a budget list) as gauges (a `locked` one, set by what's been
- * booked, shows its amount but can't be changed), and returns { values(),
+ * booked or elsewhere, shows its amount but can't be changed; a string
+ * `locked` is its note), and returns { values(),
  * set(values) }: the amounts as { key: pounds }, and a way to move every
  * knob at once (e.g. back to the defaults). Each gauge reaches at least
  * `minReach`, and twice its amount or its spending when that's more
@@ -94,7 +95,7 @@ export function budgetSliders(list, rows, { minReach = 1000, onInput = () => {},
     let text = !spent ? 'Nothing spent yet' : over ? `${currencyShort(spent - value)} over` : value - spent < 1 ? 'All spent' : `${currencyShort(value - spent)} left`;
     if (!value) text = spent ? `${currencyShort(spent)} spent · no budget` : 'No budget';
     const { fallback, planned, locked } = byKey[key];
-    if (locked) text = 'Set by what’s booked';
+    if (locked) text = typeof locked === 'string' ? locked : 'Set by what’s booked';
     if (planned) text = `${currencyShort(planned)} planned · ${text}`;
     note.textContent = fallback != null && value !== fallback ? `${text} · default ${currencyShort(fallback)}` : text;
     note.className = `budget-item__note${over && value > 0 ? ' is-negative' : ''}`;

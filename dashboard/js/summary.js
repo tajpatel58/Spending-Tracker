@@ -7,6 +7,11 @@
  *   - What you kept: total saved over the period, with its running total
  *     against the savings target, the average month, the savings rate,
  *     the best month and how many months met the target.
+ *
+ * A month's savings target is what it would save by spending exactly its
+ * budgets: its income less the sum of its budgets in Budget vs Actual
+ * (budgetTotal — its trips' included). So a month meets it when its
+ * spending stays within those budgets.
  *   - Month by month: income against spending (fixed + everyday) with
  *     what was saved as a gold line, and the same months as a ledger
  *     (choosing one opens it on the Overview).
@@ -47,7 +52,6 @@ import {
   getMonthTransactions,
   isExpense,
   isVariableExpense,
-  MONTHLY_SAVINGS_TARGET,
   showLoadError,
   spendOwnerColor,
   state,
@@ -55,8 +59,9 @@ import {
 import { initSync } from './sync.js';
 import { initTableEdges } from './table-edges.js';
 import { initTheme, toggleTheme } from './theme.js';
+import { loadMonthlyBudgets } from './budgets-api.js';
+import { budgetTotal, loadTripBudgets } from './trip-budgets.js';
 
-const TARGET = MONTHLY_SAVINGS_TARGET;
 const PERIOD_KEY = 'ledger-summary-period';
 const PERIODS = ['6', '12', 'all'];
 const PERIOD_LABELS = { 6: '6 months', 12: '12 months', all: 'All' };
@@ -89,7 +94,8 @@ const average = (values) => (values.length ? values.reduce((s, v) => s + v, 0) /
  * One month's figures. A full month is what actually happened; the month
  * still coming in is a forecast: income counts salaries still expected,
  * spending runs on to the month-end forecast (`toCome` is that gap).
- *   { key, complete, income, expected, fixed, everyday, spent, toCome, saved, rate, hit }
+ * `target` is income less the month's budgets; `hit` when saved reaches it.
+ *   { key, complete, income, expected, fixed, everyday, spent, toCome, saved, budgets, target, rate, hit }
  */
 function monthFigures(key) {
   const txs = getMonthTransactions(key);
@@ -102,10 +108,12 @@ function monthFigures(key) {
   const spent = fixed + everyday;
   const toCome = complete ? 0 : Math.max(0, forecastSpend(key).total - spent);
   const saved = income - spent - toCome;
+  const budgets = budgetTotal(key);
+  const target = income - budgets;
   return {
-    key, complete, income, expected, fixed, everyday, spent, toCome, saved,
+    key, complete, income, expected, fixed, everyday, spent, toCome, saved, budgets, target,
     rate: income > 0 ? saved / income : null,
-    hit: saved >= TARGET,
+    hit: saved >= target,
   };
 }
 
@@ -132,6 +140,7 @@ function buildModel() {
     spent: full.reduce((s, m) => s + m.spent, 0),
     fixed: full.reduce((s, m) => s + m.fixed, 0),
     saved: full.reduce((s, m) => s + m.saved, 0),
+    target: full.reduce((s, m) => s + m.target, 0),
     hits: full.filter((m) => m.hit).length,
   };
   return { months, full, current, totals };
@@ -147,7 +156,8 @@ const ROLLING = 3; // months in the Average saved tile's rolling window
  * The rolling average saved at each of `full` (full months, oldest first):
  * that month and the ROLLING − 1 full months before it, reaching back
  * before the period where there's data.
- *   [{ to, from, avg }] — `from` and `to` are the window's first and last month keys
+ *   [{ to, from, avg, target }] — `from` and `to` are the window's first and last month keys;
+ *   `target` is the average of the window's months' targets
  */
 function rollingSaved(full) {
   if (!full.length) return [];
@@ -158,7 +168,7 @@ function rollingSaved(full) {
   return full.map((m, i) => {
     const end = before.length + i;
     const window = series.slice(Math.max(0, end - ROLLING + 1), end + 1);
-    return { to: m.key, from: window[0].key, avg: average(window.map((w) => w.saved)) };
+    return { to: m.key, from: window[0].key, avg: average(window.map((w) => w.saved)), target: average(window.map((w) => w.target)) };
   });
 }
 
@@ -191,18 +201,20 @@ function renderSavingsTiles({ months, full, current, totals }) {
   const latest = rolling[n - 1];
   document.getElementById('sum-avg-saved').innerHTML = n ? moneyMarkup(currency(latest.avg)) : '—';
   if (n) {
-    const gap = latest.avg - TARGET;
+    const gap = latest.avg - latest.target;
     const span = latest.from === latest.to ? shortMonth(latest.to) : `${shortMonth(latest.from)}–${shortMonth(latest.to)}`;
     setNote('sum-avg-saved-note', `${span} · ${currencyShort(Math.abs(gap))} ${gap >= 0 ? 'above' : 'below'} target`, gap >= 0 ? 'is-positive' : 'is-negative');
-    document.getElementById('sum-avg-saved-note').title = `Average of ${MONTH_LABEL(latest.from)} to ${MONTH_LABEL(latest.to)}, against the ${currencyShort(TARGET)} monthly target`;
+    document.getElementById('sum-avg-saved-note').title = `Average of ${MONTH_LABEL(latest.from)} to ${MONTH_LABEL(latest.to)}, against their average target of ${currencyShort(latest.target)} (income less budgets)`;
   } else setNote('sum-avg-saved-note', `Last ${ROLLING} full months`);
 
   const bars = document.getElementById('sum-avg-bars');
-  const peak = Math.max(TARGET, ...rolling.map((r) => r.avg));
+  // Each bar is lit against its own window's target; the gold line marks the latest one.
+  const lineAt = Math.max(0, latest?.target || 0);
+  const peak = Math.max(lineAt, ...rolling.map((r) => r.avg), 1);
   bars.hidden = !n;
-  bars.style.setProperty('--target', `${(TARGET / peak) * 100}%`);
+  bars.style.setProperty('--target', `${(lineAt / peak) * 100}%`);
   bars.innerHTML = rolling.map((r, i) => {
-    const tone = r.avg < 0 ? 'is-negative' : r.avg >= TARGET ? 'is-hit' : '';
+    const tone = r.avg < 0 ? 'is-negative' : r.avg >= r.target ? 'is-hit' : '';
     const height = r.avg > 0 ? Math.max(8, (r.avg / peak) * 100) : 8; // a window that lost money is a short rose stub
     return `<i class="${tone}" style="height:${height}%; --i:${i}" title="${MONTH_LABEL(r.to)}: ${ROLLING}-month average ${currencyShort(r.avg)}"></i>`;
   }).join('');
@@ -211,7 +223,7 @@ function renderSavingsTiles({ months, full, current, totals }) {
   const rate = totals.income > 0 ? totals.saved / totals.income : null;
   document.getElementById('sum-rate').textContent = rate === null ? '—' : percent(rate);
   document.getElementById('sum-rate-bar').style.width = `${Math.max(0, Math.min(1, rate || 0)) * 100}%`;
-  const needs = n && totals.income > 0 ? (TARGET * n) / totals.income : null;
+  const needs = n && totals.income > 0 ? Math.max(0, totals.target) / totals.income : null;
   setNote('sum-rate-note', needs === null ? 'Of income kept' : `Of income kept · target ${percent(needs)}`,
     needs === null ? '' : rate >= needs ? 'is-positive' : 'is-negative');
   const tick = document.getElementById('sum-rate-tick');
@@ -241,7 +253,7 @@ function renderSavingsTiles({ months, full, current, totals }) {
   for (let i = full.length - 1; i >= 0 && full[i].hit; i -= 1) streak += 1;
   const lastHit = [...full].reverse().find((m) => m.hit);
   setNote('sum-on-target-note',
-    !n ? `Months saving ${currencyShort(TARGET)}+`
+    !n ? 'Months within budget'
       : streak >= 2 ? `${streak} months in a row`
         : streak === 1 ? `Met in ${monthName(full[n - 1].key)}`
           : lastHit ? `Last met in ${MONTH_LABEL(lastHit.key)}` : 'Not met yet',
@@ -253,12 +265,13 @@ function renderSavingsTiles({ months, full, current, totals }) {
 /**
  * The Total saved tile's chart: savings piling up month by month (the
  * month in progress dashed on, as a forecast) against a dotted gold line
- * climbing by the target each month.
+ * climbing by each month's target (its income less its budgets).
  */
 function renderCumulativeChart(months) {
   let sum = 0;
   const saved = months.map((m) => (sum += m.saved));
-  const target = months.map((_, i) => TARGET * (i + 1));
+  let targetSum = 0;
+  const target = months.map((m) => (targetSum += m.target));
   const forecastFrom = months.findIndex((m) => !m.complete);
 
   const accent = cssVar('--accent');
@@ -458,10 +471,11 @@ function renderFlowSummary(full) {
     const avgSpent = average(full.map((m) => m.spent));
     items.push({ label: 'Average spending', value: currencyShort(avgSpent), note: { text: `${percent(average(full.map((m) => m.fixed)) / (avgSpent || 1))} fixed costs` } });
     const avgSaved = average(full.map((m) => m.saved));
+    const avgTarget = average(full.map((m) => m.target));
     items.push({
       label: 'Average saved',
       value: currencyShort(avgSaved),
-      note: { text: `${currencyShort(Math.abs(avgSaved - TARGET))} ${avgSaved >= TARGET ? 'above' : 'below'} target`, tone: avgSaved >= TARGET ? 'is-positive' : 'is-negative' },
+      note: { text: `${currencyShort(Math.abs(avgSaved - avgTarget))} ${avgSaved >= avgTarget ? 'above' : 'below'} target`, tone: avgSaved >= avgTarget ? 'is-positive' : 'is-negative' },
     });
     // Spending direction: the last three full months against the three before (or what there is).
     const span = Math.min(3, Math.floor(full.length / 2));
@@ -486,18 +500,20 @@ function renderFlowSummary(full) {
 
 /**
  * The ledger: one row per month, newest first — income, spending, what
- * was saved, the rate, and a bar against the target (the gold tick).
+ * was saved, the rate, and a bar of the share of income saved against the
+ * share the month's target means to save (the gold tick: income less budgets).
  * The foot totals the full months. Choosing a row opens it on the Overview.
  */
 function renderLedger({ months, full, totals }) {
-  // The bar's scale runs to one and a half times the target, so the tick sits two thirds along.
-  const scale = TARGET * 1.5;
-  const bar = (saved) => {
-    const width = Math.max(0, Math.min(1, saved / scale)) * 100;
-    const gap = saved - TARGET;
+  // Each bar runs from 0 to 100% of the month's income: the fill is the share saved, and the
+  // gold tick the share the target means to save (income less budgets), e.g. halfway for 50%.
+  const share = (amount, income) => (income > 0 ? Math.max(0, Math.min(1, amount / income)) * 100 : 0);
+  const bar = ({ saved, target, income }) => {
+    const gap = saved - target;
+    const aim = income > 0 ? `${percent(Math.max(0, target) / income)} of income` : 'no income yet';
     return `
-      <span class="ledger-bar${gap >= 0 ? ' is-hit' : ''}">
-        <span class="ledger-bar__track"><span class="ledger-bar__fill" style="width:${width}%"></span><span class="ledger-bar__tick" style="left:${(TARGET / scale) * 100}%"></span></span>
+      <span class="ledger-bar${gap >= 0 ? ' is-hit' : ''}" title="Saved ${percent(Math.max(0, saved) / (income || 1))} of income · target ${currencyShort(target)}, ${aim} (income less the month’s budgets)">
+        <span class="ledger-bar__track"><span class="ledger-bar__fill" style="width:${share(saved, income)}%"></span>${income > 0 ? `<span class="ledger-bar__tick" style="left:${share(target, income)}%"></span>` : ''}</span>
         <span class="ledger-bar__gap">${signedShort(gap)}</span>
       </span>`;
   };
@@ -515,7 +531,7 @@ function renderLedger({ months, full, totals }) {
         <td class="ledger-table__num">${currency(m.spent + m.toCome)}</td>
         <td class="ledger-table__num ledger-table__saved ${m.saved < 0 ? 'is-negative' : ''}">${currency(m.saved)}</td>
         <td class="ledger-table__num ledger-table__rate">${m.rate === null ? '—' : percent(m.rate)}</td>
-        <td class="ledger-table__target">${bar(m.saved)}</td>
+        <td class="ledger-table__target">${bar(m)}</td>
       </tr>`;
   }).join('') || '<tr><td colspan="6" class="ledger-table__empty">No months to show yet</td></tr>';
 
@@ -578,7 +594,7 @@ function renderHighlights({ months, full, current, totals }, matrix) {
     });
     items.push({
       tone: totals.hits >= n / 2 ? 'is-positive' : 'is-negative',
-      html: `The ${currencyShort(TARGET)} savings target was met in ${em(`${totals.hits} of ${n}`)} months.`,
+      html: `Spending stayed within budget, meeting the savings target, in ${em(`${totals.hits} of ${n}`)} months.`,
     });
   }
 
@@ -630,7 +646,7 @@ function renderHighlights({ months, full, current, totals }, matrix) {
   }
 
   if (current) {
-    const gap = current.saved - TARGET;
+    const gap = current.saved - current.target;
     items.push({
       tone: gap >= 0 ? 'is-positive' : 'is-negative',
       html: `<b>${monthName(current.key)}</b> is on course to save ${em(currencyShort(current.saved))}, ${currencyShort(Math.abs(gap))} ${gap >= 0 ? 'above' : 'short of'} target.`,
@@ -877,6 +893,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     initLedger();
 
     providePalette({ transactions: TRANSACTIONS }); // quick find (⌘K): months and merchants open on the Overview
+
+    // Each month's savings target is its income less its budgets: this device's copies of the
+    // budgets and trips now, Supabase's when they arrive (a failed fetch keeps the copies, or the defaults).
+    loadMonthlyBudgets({ onChange: renderAll, onError: (error) => console.error('[Ledger] Could not load the monthly budgets:', error) });
+    loadTripBudgets(renderAll);
 
     renderAll();
     initTableEdges();

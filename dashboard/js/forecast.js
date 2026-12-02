@@ -11,12 +11,12 @@
 import { CALENDAR_EVENTS, MONTH_LABEL, TRANSACTIONS } from './data.js';
 import {
   getMonthTransactions,
+  isEverydayExpense,
   isExpense,
-  isVariableExpense,
-  MONTHLY_SAVINGS_TARGET,
   people,
   sharesOf,
 } from './state.js';
+import { budgetTotal, everydayBudget, inTrip, isHolidaySpend, tripsIn } from './trip-budgets.js';
 
 /** Zero-pads a day/month number, e.g. 7 -> '07'. */
 export const pad2 = (n) => String(n).padStart(2, '0');
@@ -78,24 +78,41 @@ export function coverageLine(month) {
 /**
  * Forecasts a month's total spend:
  *     3-month average of monthly fixed expenses
- *   + variable spend (excl. fixed) on days already loaded
+ *   + everyday spend (excl. fixed and holidays) on days already loaded
  *   + 3-month daily average (excl. fixed and holidays) × days not loaded yet
- *   + event budgets on days not loaded yet.
+ *   + holidays: each trip in the month at its budget (Trips page) until
+ *     its last day has loaded, then at what it actually cost; plus any
+ *     Holiday spending outside a trip
+ *   + event budgets on days not loaded yet (a Holiday event during a trip
+ *     is already in the trip's budget, so it isn't counted twice).
  * Both averages cover the previous three months that have data.
  */
 export function forecastSpend(month) {
-  const spent = sumAbs(getMonthTransactions(month).filter(isVariableExpense));
+  const txs = getMonthTransactions(month);
+  const spent = sumAbs(txs.filter(isEverydayExpense));
 
   const history = [1, 2, 3].map((n) => shiftMonth(month, -n)).filter((key) => TRANSACTIONS[key]?.length);
   const historyFixed = history.reduce((s, key) => s + sumAbs(getMonthTransactions(key).filter((t) => t.category === 'fixed_expense')), 0);
   const fixed = history.length ? historyFixed / history.length : 0;
   const historyDays = history.reduce((s, key) => s + daysIn(key), 0);
   // Holidays are one-offs, so they'd inflate a "typical day" — leave them out of the average.
-  const isTypicalSpend = (t) => isVariableExpense(t) && t.category !== 'holiday';
-  const historySpend = history.reduce((s, key) => s + sumAbs(getMonthTransactions(key).filter(isTypicalSpend)), 0);
+  const historySpend = history.reduce((s, key) => s + sumAbs(getMonthTransactions(key).filter(isEverydayExpense)), 0);
   const dailyAvg = historyDays ? historySpend / historyDays : 0;
 
   const loadedTo = lastLoadedDate();
+
+  // Holidays: a trip counts at its budget (or what's spent, once that's more)
+  // until every day of it has loaded; from then on, at what it cost.
+  const holidayTxs = txs.filter(isHolidaySpend);
+  const trips = tripsIn(month).map(({ trip, budget }) => {
+    const actual = sumAbs(holidayTxs.filter((t) => inTrip(trip, t.date)));
+    const done = trip.end <= loadedTo;
+    return { name: trip.name, budget, actual, done, amount: done ? actual : Math.max(actual, budget) };
+  });
+  const holidayOutside = sumAbs(holidayTxs.filter((t) => !tripsIn(month).some(({ trip }) => inTrip(trip, t.date))));
+  const holidays = holidayOutside + trips.reduce((s, t) => s + t.amount, 0);
+  const coveredByTrip = (e) => e.category === 'holiday' && tripsIn(month).some(({ trip }) => inTrip(trip, e.date));
+
   let daysLeft = 0;
   let eventBudget = 0;
   let eventCount = 0;
@@ -103,14 +120,16 @@ export function forecastSpend(month) {
     const iso = `${month}-${pad2(d)}`;
     if (iso <= loadedTo) continue;
     daysLeft += 1;
-    eventBudget += (EVENTS_BY_DATE[iso] || []).reduce((s, e) => s + e.budget, 0);
-    eventCount += (EVENTS_BY_DATE[iso] || []).length;
+    const events = (EVENTS_BY_DATE[iso] || []).filter((e) => !coveredByTrip(e));
+    eventBudget += events.reduce((s, e) => s + e.budget, 0);
+    eventCount += events.length;
   }
 
   const projected = dailyAvg * daysLeft;
   return {
-    total: fixed + spent + projected + eventBudget,
+    total: fixed + spent + projected + holidays + eventBudget,
     fixed, spent, projected, dailyAvg, daysLeft, eventBudget, eventCount, loadedTo,
+    holidays, holidayOutside, trips,
   };
 }
 
@@ -129,34 +148,11 @@ export function indexEvents() {
   CALENDAR_EVENTS.forEach((e) => (EVENTS_BY_DATE[e.date] || (EVENTS_BY_DATE[e.date] = [])).push(e));
 }
 
-/** Salary received in a month (after the account filter). */
-export function monthSalary(month) {
-  return getMonthTransactions(month)
-    .filter((t) => t.category === 'salary')
-    .reduce((s, t) => s + t.amount, 0);
-}
-
 /**
- * What a month can be spent while still hitting MONTHLY_SAVINGS_TARGET:
- * the previous month's salary minus the target. Null when there was no
- * salary that month to base it on.
+ * What a month can be spent: the sum of its budgets in Budget vs Actual
+ * (budgetTotal — its own budgets, and its trips' when it has any).
  */
-export function spendingAllowance(month) {
-  const salary = monthSalary(shiftMonth(month, -1));
-  return salary > 0 ? salary - MONTHLY_SAVINGS_TARGET : null;
-}
-
-/**
- * A month's fixed expenses, as the pace without them counts them: what
- * was actually paid once the month is complete; before then, what's been
- * paid so far or the usual amount (the forecast's 3-month average),
- * whichever is more, since some bills may still be to come.
- */
-export function expectedFixed(month) {
-  const paid = sumAbs(getMonthTransactions(month).filter((t) => t.category === 'fixed_expense'));
-  if (daysLoaded(month) >= daysIn(month)) return paid;
-  return Math.max(paid, forecastSpend(month).fixed);
-}
+export const spendingAllowance = (month) => budgetTotal(month);
 
 // ---- The month's mood: how the light behind the page reads it ----
 
@@ -165,19 +161,19 @@ const MOOD_MIN_DAYS = 5;   // too early in a month, one shop swings the pace
 
 /**
  * 'under' or 'over' when a month's everyday spending is clearly behind or
- * ahead of its target for the days loaded, otherwise null (on pace, too
- * early to say, or no target). Everyday spending, since rent landing on
- * the 1st says nothing about how the month is going.
+ * ahead of its everyday budget (everydayBudget) for the days loaded,
+ * otherwise null (on pace, too early to say, or no budget). Everyday
+ * spending, since rent landing on the 1st or a trip says nothing about
+ * how the month is going.
  */
 export function monthMood(month) {
-  const allowance = spendingAllowance(month);
   const days = daysIn(month);
   const loaded = daysLoaded(month);
-  if (allowance === null || loaded < Math.min(MOOD_MIN_DAYS, days)) return null;
-  const target = allowance - expectedFixed(month);
+  if (loaded < Math.min(MOOD_MIN_DAYS, days)) return null;
+  const target = everydayBudget(month);
   if (target <= 0) return null;
   const expected = target * (loaded / days);
-  const spent = sumAbs(getMonthTransactions(month).filter(isVariableExpense));
+  const spent = sumAbs(getMonthTransactions(month).filter(isEverydayExpense));
   const lead = (expected - spent) / expected;
   return lead > MOOD_MARGIN ? 'under' : lead < -MOOD_MARGIN ? 'over' : null;
 }

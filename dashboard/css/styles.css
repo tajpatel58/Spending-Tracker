@@ -1495,6 +1495,64 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 .switch[aria-checked="true"] .switch__thumb { transform: translateX(12px); }
 .switch:active .switch__thumb { width: 14px; } /* a little give under the finger */
 .switch[aria-checked="true"]:active .switch__thumb { transform: translateX(10px); }
+/* "INCLUDE  ● FIXED  ● HOLIDAYS": what the Total spend tile counts. Two
+   switches side by side would crowd the legend, so these are dressed like
+   the page's eyebrows and the By User switch instead — tracked small
+   capitals, each with a gold bead: on, the bead is filled and the word
+   lit; off, just a hairline ring and a faint word. */
+.include-toggles { display: inline-flex; align-items: center; gap: 0; margin: 0 -8px -5px 0; white-space: nowrap; } /* the words' padding hangs outside, so they sit on the legend's line */
+.include-toggles__label {
+  margin-right: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.include-toggle[hidden] { display: none; }
+.include-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  background: none;
+  border: none;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: color var(--motion-base) var(--ease-out), background-color var(--motion-fast) var(--ease-out);
+}
+@media (hover: hover) {
+  .include-toggle:hover { color: var(--text-muted); background: color-mix(in srgb, var(--gold) 7%, transparent); }
+  .include-toggle[aria-checked="true"]:hover { color: var(--text); }
+}
+.include-toggle[aria-checked="true"] { color: var(--text); }
+.include-toggle:focus-visible { outline: none; box-shadow: 0 0 0 1.5px var(--ring); }
+.include-toggle__bead {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 var(--hairline) color-mix(in srgb, var(--gold) 60%, var(--border-strong));
+  transition: background var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+.include-toggle[aria-checked="true"] .include-toggle__bead {
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--gold) 55%, #fff), var(--gold) 70%);
+  box-shadow: 0 1px 1.5px rgba(40, 32, 18, 0.2), 0 0 0 3px color-mix(in srgb, var(--gold) 13%, transparent);
+}
+.include-toggle:active .include-toggle__bead { transform: scale(0.75); } /* a little give under the finger */
+
+/* Budget vs Actual's Holidays row: its trips' names lead the note and link to the Trips page, where its budget is set. */
+.budget-item__trips { color: inherit; text-decoration: none; border-bottom: var(--hairline) solid color-mix(in srgb, var(--cat-holiday) 50%, transparent); }
+@media (hover: hover) {
+  .budget-item__trips:hover { color: var(--text); border-bottom-color: var(--cat-holiday); }
+}
+
 .hero-tile__legend [hidden] { display: none; }
 .hero-legend__line { width: 14px; border-top: 2px solid var(--accent); }
 .hero-legend__line--last { border-top: 1.5px dashed var(--text-faint); }
@@ -4979,6 +5037,11 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   .hero-tile__foot { padding-top: var(--space-2); }
   .switch { font-size: var(--fs-caption); }
   .switch.switch--between .switch__label { font-size: var(--fs-micro); }
+  .include-toggle { padding: 6px; gap: 6px; font-size: var(--fs-micro); }
+  .include-toggles__label { font-size: var(--fs-micro); }
+  /* Too narrow to share a line with the legend: the toggles take their own, under it. */
+  .hero-tile__foot { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .include-toggles { justify-self: start; margin: 0 0 -5px; }
   /* Notes wrap to a second line on phones rather than cutting off mid-word. */
   .stat-tile__delta--truncate {
     display: -webkit-box;

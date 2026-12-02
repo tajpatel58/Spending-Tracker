@@ -26,20 +26,19 @@ import { cssVar, currency, currencyShort, escapeAttr, formatDate, signedFixed } 
 import { motion } from './motion.js';
 import {
   BUDGET_GROUP_COLORS,
-  budgetGroupActuals,
   budgetGroupOf,
-  BUDGETS,
-  budgetsFor,
   catById,
   categoryTotals,
   getMonthTransactions,
   isExpense,
+  isHeroExpense,
   isVariableExpense,
   spendOwner,
   spendOwnerColor,
   state,
 } from './state.js';
 import { renderTable } from './table.js';
+import { hasHolidays, heroWithHolidays, HOLIDAYS_GROUP, monthActuals, monthBudgets, tripsIn } from './trip-budgets.js';
 
 let categoryChart, trendChart, userChart, paceChart;
 
@@ -540,15 +539,16 @@ export function initUserDrill() {
 
 /** The date each budget group's running total first went over its budget, e.g. { Groceries: '2026-10-14' }. */
 function budgetCrossings(month) {
-  const budgets = budgetsFor(month);
+  const budgets = monthBudgets(month);
   const running = {};
   const crossed = {};
   getMonthTransactions(month)
     .filter(isExpense)
     .sort((a, b) => a.date.localeCompare(b.date))
     .forEach((t) => {
-      const group = budgetGroupOf(t.category);
-      if (!group) return; // kept out of the budgets (Holiday)
+      // Holiday spending counts towards Holidays when the month has a trip, and to no budget otherwise.
+      const group = t.category === 'holiday' ? (HOLIDAYS_GROUP in budgets ? HOLIDAYS_GROUP : null) : budgetGroupOf(t.category);
+      if (!group) return;
       running[group] = (running[group] || 0) + Math.abs(t.amount);
       if (!crossed[group] && budgets[group] && running[group] > budgets[group]) crossed[group] = t.date;
     });
@@ -563,16 +563,19 @@ function budgetCrossings(month) {
  * the budget line, and the overspend runs on past it as rose stripes.
  * Under each bar, a quiet note says what's left per day, how far ahead
  * of pace it is, or when it went over. Fixed Expenses skips the pace and
- * per-day figures, as bills land on set dates rather than evenly. The
- * budgets are the month's own (budgetsFor), set from the tile's pencil
- * (budget-editor.js); redrawing closes that editor, so it can't be left
- * open on a different month.
+ * per-day figures, as bills land on set dates rather than evenly, and so
+ * does Holidays. The budgets are the month's own (budgetsFor), set from
+ * the tile's pencil (budget-editor.js), then — when the month has a trip
+ * — Holidays, its trips' budgets from the Trips page, which only that
+ * page changes. Redrawing closes the editor, so it can't be left open on
+ * a different month.
  */
 export function renderBudgetChart() {
   closeBudgetEditor();
-  const groupNames = Object.keys(BUDGETS); // chart order follows BUDGETS in state.js
-  const actualByGroup = budgetGroupActuals(state.month);
-  const budgets = budgetsFor(state.month);
+  const actualByGroup = monthActuals(state.month);
+  const budgets = monthBudgets(state.month);
+  const groupNames = Object.keys(budgets); // BUDGETS order (state.js), then Holidays
+  const trips = tripsIn(state.month);
 
   const entries = groupNames.map((name) => ({
     label: name,
@@ -586,6 +589,7 @@ export function renderBudgetChart() {
   const complete = loaded >= days;
   const daysLeft = days - loaded;
   const crossings = budgetCrossings(state.month);
+  const tripNames = escapeAttr(trips.map(({ trip }) => trip.name).join(', '));
 
   const list = document.getElementById('budget-list');
   list.classList.toggle('is-entering', isFirstDraw('budget-list')); // bars grow in on first load
@@ -593,7 +597,8 @@ export function renderBudgetChart() {
     const { actual, budget } = entry;
     const percentage = budget ? Math.round((actual / budget) * 100) : 0;
     const over = budget > 0 && actual > budget;
-    const steady = entry.label !== 'Fixed Expenses'; // spent through the month, so pace applies
+    const isTrips = entry.label === HOLIDAYS_GROUP;
+    const steady = entry.label !== 'Fixed Expenses' && !isTrips; // spent through the month, so pace applies
     const paceAmount = budget * (loaded / days);
     const showPace = steady && budget > 0 && !complete && loaded > 0 && !over;
     const ahead = showPace && actual > paceAmount;
@@ -617,16 +622,21 @@ export function renderBudgetChart() {
       tone = 'is-positive';
     } else if (budget > 0 && !steady) {
       note = `${currencyShort(budget - actual)} left`;
+    } else if (isTrips) {
+      note = 'No budget set yet';
     } else if (budget > 0) {
       const perDay = daysLeft > 0 ? `${currencyShort((budget - actual) / daysLeft)}/day left` : `${currencyShort(budget - actual)} left`;
       note = ahead ? `${currencyShort(actual - paceAmount)} ahead of pace · ${perDay}` : perDay;
       tone = ahead ? 'is-ahead' : '';
     }
 
+    // Holidays names its trips, and links to where their budgets are set.
+    if (isTrips) note = `<a class="budget-item__trips" href="trips.html" title="Budgets are set on the Trips page">${tripNames}</a>${note ? ` · ${note}` : ''}`;
+
     const label = `${entry.label}: ${currencyShort(actual)} of ${currencyShort(budget)} budget (${percentage}%)`
       + (showPace ? `, pace for today ${currencyShort(paceAmount)}` : '');
     return `
-      <li class="budget-item${over ? ' is-over' : ''}${ahead ? ' is-ahead' : ''}" style="--i:${i}">
+      <li class="budget-item${over ? ' is-over' : ''}${ahead ? ' is-ahead' : ''}${isTrips ? ' budget-item--trips' : ''}" style="--i:${i}">
         <div class="budget-item__header">
           <span class="budget-item__category">${entry.label}</span>
           <span class="budget-item__summary">
@@ -665,7 +675,7 @@ function runningTotals(month, keep = isExpense) {
  * The Total spend tile's chart: this month's running total day by day,
  * shaded beneath and ending in a dot on the last day with data; last
  * month's running total (dashed) for comparison; and a straight gold
- * line climbing to the month's spending target. `pace` comes from
+ * line climbing to the month's target (the sum of its budgets). `pace` comes from
  * monthPace (stats.js) and is null when there's no target. With the
  * tile's "Fixed costs" switch off, all three leave out fixed expenses.
  *
@@ -680,8 +690,8 @@ export function renderPaceChart(pace, { onScrub } = {}) {
   const days = daysIn(month);
   const labels = Array.from({ length: days }, (_, i) => i + 1);
   const loaded = daysLoaded(month);
-  // The tile's "Fixed costs" switch: off, every line here is everyday spending only.
-  const keep = state.paceWithoutFixed ? isVariableExpense : isExpense;
+  // The tile's "Fixed" and "Holidays" switches decide what every line here counts.
+  const keep = isHeroExpense;
   // (The tooltip says which target; the legend keeps one wording so the switch beside it never shifts.)
   const targetLabel = state.paceWithoutFixed ? 'Everyday target' : 'Target pace';
   const running = runningTotals(month, keep);
@@ -689,7 +699,8 @@ export function renderPaceChart(pace, { onScrub } = {}) {
   // a payment re-dated past that day (manual_date) is still in the tile's headline figure.
   const thisMonth = running.map((value, i) => (i < loaded - 1 ? value : i === loaded - 1 ? running[days - 1] : null));
   const prevKey = shiftMonth(month, -1);
-  const prev = TRANSACTIONS[prevKey]?.length ? runningTotals(prevKey, keep) : null;
+  // With holidays counted, last month is left off: a month with a trip can't fairly be set against one without.
+  const prev = heroWithHolidays() || !TRANSACTIONS[prevKey]?.length ? null : runningTotals(prevKey, keep);
   // Day 31 against a 30-day month compares with its last day.
   const lastMonth = prev ? labels.map((d) => prev[Math.min(d, prev.length) - 1]) : [];
   const target = pace ? labels.map((d) => pace.target * (d / days)) : [];
@@ -830,7 +841,8 @@ export function renderPaceChart(pace, { onScrub } = {}) {
   document.getElementById('pace-legend-last').textContent = MONTH_LABEL(prevKey).split(' ')[0];
   document.getElementById('pace-legend-last-item').hidden = !prev;
   document.getElementById('pace-legend-target-item').hidden = !pace;
-  canvas.setAttribute('aria-label', `Running total${state.paceWithoutFixed ? ' of everyday spending (excluding fixed expenses)' : ''} for ${MONTH_LABEL(month)}: ${currency(thisMonth[loaded - 1] || 0)} by day ${loaded}`
+  const leftOut = [state.paceWithoutFixed && 'fixed expenses', hasHolidays(month) && !state.paceWithHolidays && 'holidays'].filter(Boolean).join(' and ');
+  canvas.setAttribute('aria-label', `Running total${leftOut ? ` of spending excluding ${leftOut}` : ''} for ${MONTH_LABEL(month)}: ${currency(thisMonth[loaded - 1] || 0)} by day ${loaded}`
     + (prev ? `, against ${currency(lastMonth[Math.max(loaded, 1) - 1])} by the same day last month` : '')
     + (pace ? `, and a ${currency(pace.target)} target` : ''));
 }
@@ -906,8 +918,8 @@ function trendWindow() {
  * Renders the spending trend for six months (trendWindow): each month's bar
  * splits into fixed costs and everyday spending, the current month adds
  * a striped "still to come" segment up to its forecast (forecast.js), and
- * a dashed line marks each month's spending target (last month's salary
- * minus the savings target). The selected month is drawn in full colour;
+ * a dashed line marks each month's spending target (the sum of its
+ * budgets in Budget vs Actual). The selected month is drawn in full colour;
  * clicking a bar jumps to that month.
  */
 export function renderTrendChart() {

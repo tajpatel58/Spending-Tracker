@@ -12,24 +12,16 @@
  */
 
 import { budgetEditHeader, budgetSliders, endBudgetEditHeader, endBudgetSliders } from './budget-sliders.js';
-import { fetchMonthlyBudgets, saveMonthlyBudgets } from './budgets-api.js';
+import { loadMonthlyBudgets as loadSavedBudgets, saveMonthlyBudgets, storeMonthlyBudgets as storeBudgets } from './budgets-api.js';
 import { MONTH_LABEL } from './data.js';
 import { currencyShort } from './format.js';
 import { scheduleRender } from './main.js';
 import { motion } from './motion.js';
-import { BUDGET_GROUP_COLORS, budgetGroupActuals, BUDGETS, budgetsFor, MONTHLY_BUDGETS, state } from './state.js';
+import { BUDGET_GROUP_COLORS, BUDGETS, budgetsFor, MONTHLY_BUDGETS, state } from './state.js';
 import { showToast } from './toast.js';
-
-const BUDGETS_CACHE_KEY = 'ledger-monthly-budgets'; // also cleared on sign-out (auth.js clearLocalData)
+import { HOLIDAYS_GROUP, holidayBudget, monthActuals, monthBudgets } from './trip-budgets.js';
 
 const sum = (values) => values.reduce((s, v) => s + v, 0);
-
-/** Replaces MONTHLY_BUDGETS with `budgets` ({ '2026-10': {...} }) and keeps a copy on this device. */
-function storeBudgets(budgets) {
-  Object.keys(MONTHLY_BUDGETS).forEach((month) => delete MONTHLY_BUDGETS[month]);
-  Object.assign(MONTHLY_BUDGETS, budgets);
-  try { localStorage.setItem(BUDGETS_CACHE_KEY, JSON.stringify(MONTHLY_BUDGETS)); } catch { /* storage unavailable */ }
-}
 
 /**
  * Fills MONTHLY_BUDGETS from this device's copy straight away, then
@@ -38,21 +30,13 @@ function storeBudgets(budgets) {
  * leaves the defaults in place and says so quietly.
  */
 export function loadMonthlyBudgets() {
-  try {
-    const cached = JSON.parse(localStorage.getItem(BUDGETS_CACHE_KEY));
-    if (cached && typeof cached === 'object') Object.assign(MONTHLY_BUDGETS, cached);
-  } catch { /* storage unavailable, or nothing kept yet */ }
-
-  fetchMonthlyBudgets()
-    .then((budgets) => {
-      const changed = JSON.stringify(budgets) !== JSON.stringify(MONTHLY_BUDGETS);
-      storeBudgets(budgets);
-      if (changed && !editing) scheduleRender('stats', 'budget');
-    })
-    .catch((error) => {
+  loadSavedBudgets({
+    onChange: () => { if (!editing) scheduleRender('stats', 'budget'); },
+    onError: (error) => {
       console.error('[Ledger] Could not load the monthly budgets:', error);
       showToast({ message: `Using the default budgets. ${describeError(error)}`, tone: 'info' });
-    });
+    },
+  });
 }
 
 let editing = false;
@@ -82,15 +66,18 @@ export function initBudgetEditor() {
     closeBudgetEditor();
     scheduleRender('budget');
   };
+  // Holidays (a month with a trip) is shown but set on the Trips page, so it's never saved here.
   const save = () => {
     closeBudgetEditor();
-    setMonthBudgets(month, sliders.values());
+    const { [HOLIDAYS_GROUP]: _trips, ...budgets } = sliders.values();
+    setMonthBudgets(month, budgets);
   };
 
   const open = () => {
     month = state.month;
-    const budgets = budgetsFor(month);
-    const actualByGroup = budgetGroupActuals(month);
+    const budgets = monthBudgets(month);
+    const actualByGroup = monthActuals(month);
+    const trips = HOLIDAYS_GROUP in budgets;
     const showTotal = budgetEditHeader(tile,
       `${MONTH_LABEL(month)} only · <button type="button" class="tile-link" data-reset-budget>Reset to defaults</button>`);
     sliders = budgetSliders(list, Object.keys(BUDGETS).map((group) => ({
@@ -100,7 +87,14 @@ export function initBudgetEditor() {
       value: budgets[group],
       spent: actualByGroup[group] || 0,
       fallback: BUDGETS[group],
-    })), { onInput: showTotal, onSubmit: save, onCancel: cancel });
+    })).concat(trips ? [{
+      key: HOLIDAYS_GROUP,
+      label: HOLIDAYS_GROUP,
+      color: BUDGET_GROUP_COLORS[HOLIDAYS_GROUP],
+      value: budgets[HOLIDAYS_GROUP],
+      spent: actualByGroup[HOLIDAYS_GROUP] || 0,
+      locked: 'Set on the Trips page',
+    }] : []), { onInput: showTotal, onSubmit: save, onCancel: cancel });
     editing = true;
     showTotal(sum(Object.values(budgets)));
     tile.scrollIntoView({ behavior: motion.reduced() ? 'auto' : 'smooth', block: 'nearest' });
@@ -111,7 +105,7 @@ export function initBudgetEditor() {
     if (event.target.closest('[data-edit-budget]')) open();
     else if (event.target.closest('[data-cancel-budget]')) cancel();
     else if (event.target.closest('[data-save-budget]')) save();
-    else if (event.target.closest('[data-reset-budget]')) sliders.set(BUDGETS);
+    else if (event.target.closest('[data-reset-budget]')) sliders.set({ ...BUDGETS, [HOLIDAYS_GROUP]: holidayBudget(month) });
   });
 }
 

@@ -44,6 +44,9 @@ export const state = {
   sort: { key: 'date', dir: 'desc' },
   // The Total spend tile's pace chart without fixed expenses (remembered on this device).
   paceWithoutFixed: (() => { try { return localStorage.getItem('ledger-pace-without-fixed') === '1'; } catch { return false; } })(),
+  // ...and with holiday spending (off by default; offered only in a month with holidays). On, the chart
+  // drops last month's line and the target, since a month with a trip can't fairly be set against one without.
+  paceWithHolidays: (() => { try { return localStorage.getItem('ledger-pace-with-holidays') === '1'; } catch { return false; } })(),
   // The By User doughnut: 'spending' or 'savings' (remembered on this device).
   userMode: (() => { try { return localStorage.getItem('ledger-user-mode') === 'savings' ? 'savings' : 'spending'; } catch { return 'spending'; } })(),
 };
@@ -152,15 +155,26 @@ export function isExpense(t) {
   return !['salary', 'interest', 'refund'].includes(t.category);
 }
 
-/** Expenses minus fixed costs (rent, bills) — used for daily averages and the category/user donuts. */
+/** Expenses minus fixed costs (rent, bills) — used for the category/user donuts. */
 export function isVariableExpense(t) {
   return isExpense(t) && t.category !== 'fixed_expense';
 }
 
-// Monthly targets. Spending covers everything, fixed expenses included.
-// Monthly savings target. Drives the Calendar's "Forecast savings", and
-// "Max spend per day" (last month's salary minus this is what can be spent).
-export const MONTHLY_SAVINGS_TARGET = 4400;
+/**
+ * Everyday spending: expenses minus fixed costs and holidays. Trips are
+ * one-offs budgeted on the Trips page, so they'd inflate a "typical day" —
+ * used for daily averages and the forecast's spend so far.
+ */
+export function isEverydayExpense(t) {
+  return isVariableExpense(t) && t.category !== 'holiday';
+}
+
+/** What the Total spend tile counts, as its "Fixed" and "Holidays" switches are set. */
+export function isHeroExpense(t) {
+  if (!isExpense(t)) return false;
+  if (state.paceWithoutFixed && t.category === 'fixed_expense') return false;
+  return state.paceWithHolidays || t.category !== 'holiday';
+}
 
 // The default monthly budget for each group, and the order the groups are
 // shown in. A month's own budgets, edited on the Overview, are saved to the
@@ -215,6 +229,7 @@ export const BUDGET_GROUP_COLORS = {
   Shopping: 'var(--cat-shopping)',
   Transport: 'var(--cat-transport)',
   Extras: 'var(--budget-extras)',
+  Holidays: 'var(--cat-holiday)', // a month's trips, budgeted on the Trips page (trip-budgets.js)
 };
 
 /** Sums the (absolute) amount of a list of transactions, grouped by category. */

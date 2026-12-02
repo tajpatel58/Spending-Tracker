@@ -287,11 +287,18 @@
           <li id="pace-legend-last-item"><span class="hero-legend__line hero-legend__line--last"></span><span id="pace-legend-last">Last month</span></li>
           <li id="pace-legend-target-item"><span class="hero-legend__line hero-legend__line--target"></span>Target pace</li>
         </ul>
-        <!-- Off: the whole tile — figure, change on last month, count, pace and chart — leaves out fixed expenses (stats.js initPaceFixedToggle). -->
-        <button type="button" class="switch" id="pace-fixed-toggle" role="switch" aria-checked="true" title="Include fixed expenses in this tile">
-          <span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span>
-          <span class="switch__label">Fixed costs</span>
-        </button>
+        <!-- What the tile counts. Off, the whole tile — figure, change on last month, count, pace and
+             chart — leaves that spending out; with holidays in, the chart drops last month's line and
+             the target pace (stats.js initPaceToggles). -->
+        <div class="include-toggles" role="group" aria-label="Include in this tile">
+          <span class="include-toggles__label" aria-hidden="true">Include</span>
+          <button type="button" class="include-toggle" id="pace-fixed-toggle" role="switch" aria-checked="true" title="Count fixed expenses in this tile">
+            <span class="include-toggle__bead" aria-hidden="true"></span>Fixed
+          </button>
+          <button type="button" class="include-toggle" id="pace-holiday-toggle" role="switch" aria-checked="false" hidden title="Count holidays in this tile — hides last month and the target pace, as a month with a trip can’t fairly be set against them">
+            <span class="include-toggle__bead" aria-hidden="true"></span>Holidays
+          </button>
+        </div>
       </div>
     </div>
     <div class="tile stat-tile">

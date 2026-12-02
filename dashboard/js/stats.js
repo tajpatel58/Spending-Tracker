@@ -16,24 +16,21 @@ import {
   coverageLine,
   daysIn,
   daysLoaded,
-  expectedFixed,
   expectedSalaries,
   shiftMonth,
-  spendingAllowance,
   sumAbs,
 } from './forecast.js';
 import { currency, currencyShort, escapeAttr, moneyMarkup, signedFixed } from './format.js';
 import { motion } from './motion.js';
 import {
   BUDGET_GROUP_COLORS,
-  budgetGroupActuals,
-  budgetsFor,
   getMonthTransactions,
+  isEverydayExpense,
   isExpense,
-  isVariableExpense,
-  MONTHLY_SAVINGS_TARGET,
+  isHeroExpense,
   state,
 } from './state.js';
+import { hasHolidays, heroWithHolidays, HOLIDAYS_GROUP, monthActuals, monthBudgets } from './trip-budgets.js';
 
 /**
  * How far into a month to compare it with the month before: the days
@@ -52,24 +49,28 @@ function transactionsTo(month, upTo) {
 }
 
 /**
- * Spend so far against the month's spending target (spendingAllowance),
- * pro rata for the days loaded — or against the whole target once the
- * month is complete. With `withoutFixed`, both leave out fixed expenses:
- * `spent` should be everyday spending, and the target drops the month's
- * fixed costs (expectedFixed). Null when there's no target (no salary
- * last month, or fixed costs that use all of it).
+ * Spend so far against the month's target: the sum of its budgets in
+ * Budget vs Actual (monthBudgets — its trips' included), pro rata for the
+ * days loaded, or the whole of it once the month is complete. The target
+ * leaves out the budgets of whatever the tile's toggles leave out of
+ * `spent`: with `withoutFixed`, the Fixed Expenses budget; with
+ * `withoutHolidays`, the Holidays budget. Null when that leaves no target.
  */
-function monthPace(month, spent, { withoutFixed = false } = {}) {
-  const allowance = spendingAllowance(month);
-  if (allowance === null) return null;
-  const fixed = withoutFixed ? expectedFixed(month) : 0;
-  const target = allowance - fixed;
+function monthPace(month, spent, { withoutFixed = false, withoutHolidays = false } = {}) {
+  const budgets = monthBudgets(month);
+  const total = Object.values(budgets).reduce((s, v) => s + v, 0);
+  const fixed = withoutFixed ? budgets['Fixed Expenses'] || 0 : 0;
+  const trips = withoutHolidays ? budgets[HOLIDAYS_GROUP] || 0 : 0;
+  const target = total - fixed - trips;
   if (target <= 0) return null;
   const days = daysIn(month);
   const loaded = daysLoaded(month);
   const expected = target * (loaded / days);
-  return { target, expected, gap: expected - spent, complete: loaded >= days, loaded, withoutFixed, fixed };
+  return { target, expected, gap: expected - spent, complete: loaded >= days, loaded, withoutFixed, total, fixed, trips };
 }
+
+/** The Total spend tile's name, as its switches are set. */
+const heroLabel = () => (state.paceWithoutFixed ? 'Everyday spend' : hasHolidays(state.month) && !state.paceWithHolidays ? 'Spend excl. holidays' : 'Total spend');
 
 // Scrubbing the Total spend chart: what the tile showed before, to put back after.
 let heroRest = null;
@@ -98,13 +99,15 @@ function scrubHero(point) {
   }
   heroRest ||= {
     label: label.textContent,
-    delta: { textContent: delta.textContent, className: delta.className, title: delta.title },
+    delta: { textContent: delta.textContent, className: delta.className, title: delta.title, hidden: delta.hidden },
     pace: { hidden: pace.hidden, textContent: pace.textContent, className: pace.className, title: pace.title },
   };
   const everyday = state.paceWithoutFixed;
   const monthName = MONTH_LABEL(state.month).slice(0, 3);
   label.textContent = `${everyday ? 'Everyday' : 'Spent'} by ${point.day} ${monthName}`;
   motion.setFigure(figure, currency(point.spent));
+  // Holidays counted: there's no last-month line to set the day against, so the pill steps out until the pointer leaves.
+  delta.hidden = heroWithHolidays();
   if (point.last > 0) {
     const pct = ((point.spent - point.last) / point.last) * 100;
     const prevName = MONTH_LABEL(shiftMonth(state.month, -1)).slice(0, 3);
@@ -118,7 +121,7 @@ function scrubHero(point) {
   if (point.target !== null) {
     const under = point.target >= point.spent;
     pace.hidden = false;
-    pace.textContent = `${currencyShort(Math.abs(point.target - point.spent))} ${under ? 'under' : 'over'} ${everyday ? 'everyday ' : ''}pace`;
+    pace.textContent = `${currencyShort(Math.abs(point.target - point.spent))} ${under ? 'under' : 'over'} pace`;
     pace.className = 'stat-tile__delta ' + (under ? 'is-positive' : 'is-negative');
     pace.title = '';
   }
@@ -130,10 +133,13 @@ function scrubHero(point) {
  */
 export function renderStats() {
   const txs = getMonthTransactions(state.month);
-  // The tile's "Fixed costs" switch: off, its figure, change on last month,
-  // transaction count, pace and chart are all everyday spending only.
+  // The tile's "Fixed" and "Holidays" switches: off, its figure, change on last
+  // month, transaction count, pace and chart all leave that spending out.
   const withoutFixed = state.paceWithoutFixed;
-  const keep = withoutFixed ? isVariableExpense : isExpense;
+  // The Holidays toggle is only offered in a month with holidays to leave out.
+  document.getElementById('pace-holiday-toggle').hidden = !hasHolidays(state.month);
+  const withHolidays = heroWithHolidays();
+  const keep = isHeroExpense;
   const total = sumAbs(txs.filter(keep));
 
   const idx = MONTHS.findIndex((m) => m.key === state.month);
@@ -145,7 +151,7 @@ export function renderStats() {
   // Headline figures: pence set smaller (moneyMarkup in format.js).
   heroRest = null; // a redraw ends any scrub of the chart
   heroTotal = currency(total);
-  document.getElementById('stat-total-label').textContent = withoutFixed ? 'Everyday spend' : 'Total spend';
+  document.getElementById('stat-total-label').textContent = heroLabel();
   document.getElementById('stat-total').innerHTML = moneyMarkup(heroTotal);
   const deltaEl = document.getElementById('stat-total-delta');
   if (prevTotal !== null && prevTotal > 0) {
@@ -162,19 +168,21 @@ export function renderStats() {
     deltaEl.title = '';
   }
 
-  // "£180 under pace": spend so far against where the target says it should be by now
-  // (or, with the chart's "Fixed costs" switch off, everyday spend against the target less fixed costs).
+  // "£180 under pace": spend so far against where the month's budgets say it should be by now
+  // (less the Fixed Expenses budget with the "Fixed" switch off, and the Holidays budget while
+  // holidays are left out). With holidays counted there's no target line, so no pace either.
   const paceEl = document.getElementById('stat-pace');
-  const pace = monthPace(state.month, total, { withoutFixed });
+  const pace = withHolidays ? null : monthPace(state.month, total, { withoutFixed, withoutHolidays: true });
   paceEl.hidden = !pace;
   if (pace) {
     const under = pace.gap >= 0;
-    const what = `${withoutFixed ? 'everyday ' : ''}${pace.complete ? 'target' : 'pace'}`;
-    paceEl.textContent = `${currencyShort(Math.abs(pace.gap))} ${under ? 'under' : 'over'} ${what}`;
+    paceEl.textContent = `${currencyShort(Math.abs(pace.gap))} ${under ? 'under' : 'over'} ${pace.complete ? 'target' : 'pace'}`;
     paceEl.className = 'stat-tile__delta ' + (under ? 'is-positive' : 'is-negative');
-    const target = withoutFixed
-      ? `${currency(pace.target)} everyday target (last month's salary less ${currencyShort(MONTHLY_SAVINGS_TARGET)} savings and ${currency(pace.fixed)} fixed costs)`
-      : `${currency(pace.target)} target (last month's salary less ${currencyShort(MONTHLY_SAVINGS_TARGET)} savings)`;
+    const less = [
+      pace.fixed > 0 && `${currencyShort(pace.fixed)} fixed costs`,
+      pace.trips > 0 && `${currencyShort(pace.trips)} for trips`,
+    ].filter(Boolean);
+    const target = `${currency(pace.target)} target (this month's budgets, ${currencyShort(pace.total)}${less.length ? `, less ${less.join(' and ')}` : ''})`;
     paceEl.title = pace.complete ? `Against the ${target}` : `By day ${pace.loaded} the ${target} allows ${currency(pace.expected)}`;
   }
 
@@ -206,15 +214,15 @@ export function renderStats() {
     savedNote.className = 'stat-tile__delta';
   }
 
-  const shown = withoutFixed ? txs.filter((t) => t.category !== 'fixed_expense') : txs;
+  const shown = txs.filter((t) => !(withoutFixed && t.category === 'fixed_expense') && (withHolidays || t.category !== 'holiday'));
   const expenseCount = shown.filter(keep).length;
   const avg = expenseCount ? total / expenseCount : 0;
   document.getElementById('stat-count-note').textContent = `${shown.length} transaction${shown.length === 1 ? '' : 's'}`
     + (expenseCount ? ` · ${currency(avg)} avg` : '');
 
   document.getElementById('stat-daily-avg').innerHTML = moneyMarkup(currency(figures.dailyAvg));
-  document.getElementById('stat-daily-note').textContent = 'Excluding Fixed Expenses';
-  document.getElementById('stat-daily-avg').title = upTo ? `Everyday spending over the ${upTo} days loaded so far` : '';
+  document.getElementById('stat-daily-note').textContent = 'Excl. fixed & holidays';
+  document.getElementById('stat-daily-avg').title = upTo ? `Spending, less fixed expenses and holidays, over the ${upTo} days loaded so far` : '';
 
   renderOverBudget(state.month);
 
@@ -226,21 +234,23 @@ export function renderStats() {
 }
 
 /**
- * Each budget group's standing for a month, in BUDGETS order: what's
- * spent against that month's budget (budgetsFor), and whether it's
+ * Each budget group's standing for a month, as Budget vs Actual shows
+ * them (BUDGETS order, then Holidays when the month has a trip): what's
+ * spent against that month's budget (monthBudgets), and whether it's
  * 'over', 'ahead' (under budget but past an even pace for the days
- * loaded — not Fixed Expenses, whose bills land on set dates) or 'ok'.
+ * loaded — not Fixed Expenses or Holidays, which land on set dates) or 'ok'.
  */
 function budgetStanding(month) {
-  const actualByGroup = budgetGroupActuals(month);
+  const actualByGroup = monthActuals(month);
   const days = daysIn(month);
   const loaded = daysLoaded(month);
   const complete = loaded >= days;
-  const groups = Object.entries(budgetsFor(month)).map(([group, budget]) => {
+  const groups = Object.entries(monthBudgets(month)).map(([group, budget]) => {
     const actual = actualByGroup[group] || 0;
     const pace = budget * (loaded / days);
+    const steady = group !== 'Fixed Expenses' && group !== HOLIDAYS_GROUP;
     const status = budget && actual > budget ? 'over'
-      : budget && group !== 'Fixed Expenses' && !complete && loaded > 0 && actual > pace ? 'ahead'
+      : budget && steady && !complete && loaded > 0 && actual > pace ? 'ahead'
         : 'ok';
     return { group, actual, budget, status };
   });
@@ -322,20 +332,27 @@ export function initBudgetStrip() {
 }
 
 /**
- * The "Fixed costs" switch under the Total spend chart: off, the whole
- * tile — its figure (relabelled Everyday spend), change on last month,
- * transaction count, pace, and the chart's lines and target — leaves out
- * fixed expenses. Remembered on this device.
+ * The "Include: Fixed · Holidays" toggles under the Total spend chart.
+ * Off, the whole tile — its figure (relabelled), change on last month,
+ * transaction count, pace and chart — leaves that spending out. With
+ * holidays in, the chart drops last month's line and the target pace
+ * (and the tile its pace note), since a month with a trip can't fairly
+ * be set against one without. Each is remembered on this device.
  */
-export function initPaceFixedToggle() {
-  const toggle = document.getElementById('pace-fixed-toggle');
-  const sync = () => toggle.setAttribute('aria-checked', String(!state.paceWithoutFixed));
-  sync();
-  toggle.addEventListener('click', () => {
-    state.paceWithoutFixed = !state.paceWithoutFixed;
-    try { localStorage.setItem('ledger-pace-without-fixed', state.paceWithoutFixed ? '1' : '0'); } catch { /* storage unavailable */ }
+export function initPaceToggles() {
+  [
+    { id: 'pace-fixed-toggle', on: () => !state.paceWithoutFixed, flip: () => { state.paceWithoutFixed = !state.paceWithoutFixed; }, key: 'ledger-pace-without-fixed', stored: () => state.paceWithoutFixed },
+    { id: 'pace-holiday-toggle', on: () => state.paceWithHolidays, flip: () => { state.paceWithHolidays = !state.paceWithHolidays; }, key: 'ledger-pace-with-holidays', stored: () => state.paceWithHolidays },
+  ].forEach(({ id, on, flip, key, stored }) => {
+    const toggle = document.getElementById(id);
+    const sync = () => toggle.setAttribute('aria-checked', String(on()));
     sync();
-    renderStats();
+    toggle.addEventListener('click', () => {
+      flip();
+      try { localStorage.setItem(key, stored() ? '1' : '0'); } catch { /* storage unavailable */ }
+      sync();
+      renderStats();
+    });
   });
 }
 
@@ -343,7 +360,7 @@ export function initPaceFixedToggle() {
  * A month's figures for the four smaller tiles (and their sparklines).
  * Income counts any salary still expected this month (expectedSalaries),
  * so Income and Total saved don't dip while a payday is still to come.
- * The daily average is over the days loaded so far (all of them once the
+ * The daily average leaves out fixed expenses and holidays, and is over the days loaded so far (all of them once the
  * month is complete). With `upTo`, Total saved and Over budget count only
  * spending in the month's first `upTo` days, set against the whole
  * month's income, to compare with a month still coming in.
@@ -355,13 +372,13 @@ function monthFigures(month, upTo = null) {
     .filter((t) => t.category === 'salary' || t.category === 'interest')
     .reduce((sum, t) => sum + t.amount, 0)
     + expected.reduce((sum, salary) => sum + salary.amount, 0);
-  const actualByGroup = budgetGroupActuals(month, upTo);
-  const budgets = budgetsFor(month);
+  const actualByGroup = monthActuals(month, upTo);
+  const budgets = monthBudgets(month);
   return {
     income,
     expected,
     saved: income - sumAbs(transactionsTo(month, upTo).filter(isExpense)),
-    dailyAvg: sumAbs(txs.filter(isVariableExpense)) / (daysLoaded(month) || daysIn(month)),
+    dailyAvg: sumAbs(txs.filter(isEverydayExpense)) / (daysLoaded(month) || daysIn(month)),
     overBudget: Object.keys(budgets).filter((group) => (actualByGroup[group] || 0) > budgets[group]),
   };
 }

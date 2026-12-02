@@ -49,24 +49,31 @@ import { initTableEdges } from './table-edges.js';
 import { initTheme, toggleTheme } from './theme.js';
 import { showToast } from './toast.js';
 import { updateTransactionSubCategory } from './transactions-api.js';
+import {
+  BOOKED_PARTS,
+  bookedBudget,
+  BUDGET_PARTS,
+  budgetInForce,
+  ESSENTIAL_PARTS,
+  HOLIDAY_SUB_CATEGORIES,
+  partBudgets,
+  settleEvents,
+  TODAY,
+  TRIP_CATEGORY,
+  tripSpending,
+} from './trip-budgets.js';
 import { createTrip, deleteTrip, fetchTrips, updateTripBudgets } from './trips-api.js';
 
 // ============================================================
 // TRIPS
 // ============================================================
 
-/** Today, 'YYYY-MM-DD' (local time). */
-const TODAY = (() => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-})();
-
 /**
  * The parts of a trip: the Holiday sub-categories a transaction can be
  * given (manual_sub_category in transactions_metadata, stored by id, e.g.
  * 'flights'), plus 'unsorted' for Holiday spending not given one yet.
  * Each is drawn with a category's icon and colour. To change the
- * sub-categories, edit this list (and HOLIDAY_SUB_CATEGORIES below).
+ * sub-categories, edit this list (and HOLIDAY_SUB_CATEGORIES in trip-budgets.js).
  */
 const PARTS = {
   flights:    { label: 'Flights',        icon: 'holiday',    color: 'var(--cat-holiday)' },
@@ -79,35 +86,6 @@ const PARTS = {
   other:      { label: 'Other',          icon: 'other',      color: 'var(--cat-birthday)' },
   unsorted:   { label: 'To sort',        icon: 'other',      color: 'var(--cat-other)' }, // no sub-category yet
 };
-
-/** The sub-categories a Holiday transaction can be given, in the order they're offered. */
-const HOLIDAY_SUB_CATEGORIES = ['flights', 'stay', 'food', 'activities', 'transport', 'parking', 'shopping', 'other'];
-
-/**
- * Parts booked ahead (no daily pace); the rest are spent day by day while
- * away. Their budget is only an estimate until they're booked: from the
- * first transaction on, what's booked is the budget (bookedBudget).
- */
-const BOOKED_PARTS = new Set(['flights', 'stay']);
-
-/**
- * Parts listed under "Essentials" above the days, rather than on the day
- * they're dated, so each day lists what was done and eaten that day. Their
- * budgets are set aside in full until the trip's over: money for a flight
- * not booked yet isn't free to spend.
- */
-const ESSENTIAL_PARTS = new Set(['flights', 'stay', 'parking']);
-
-/** The parts a trip's budget is set by: the sub-categories. */
-const BUDGET_PARTS = HOLIDAY_SUB_CATEGORIES;
-
-/** The category whose transactions and calendar events, dated within a trip, belong to it. */
-const TRIP_CATEGORY = 'holiday';
-
-/** A trip's part budgets from a row's part_budgets, as numbers in BUDGET_PARTS order (jsonb doesn't keep the order). */
-const partBudgets = (stored) => Object.fromEntries(BUDGET_PARTS
-  .filter((part) => Number(stored?.[part]) > 0)
-  .map((part) => [part, Number(stored[part])]));
 
 /** A row of the Supabase `trips` table as a trip: where and when, with its spending and events tagged in by tagTrips. */
 const fromRow = (row) => {
@@ -204,30 +182,7 @@ async function refreshTrips() {
 function tagTrips() {
   const tagged = Object.values(TRANSACTIONS).flat().filter((t) => !t.hidden && t.category === TRIP_CATEGORY);
   const events = CALENDAR_EVENTS.filter((e) => e.category === TRIP_CATEGORY);
-  TRIPS.forEach((trip) => {
-    trip.txs = tagged
-      .filter((t) => t.date >= trip.start && t.date <= trip.end)
-      .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0))
-      .map((t) => ({
-        id: t.id,
-        date: t.date,
-        part: HOLIDAY_SUB_CATEGORIES.includes(t.subCategory) ? t.subCategory : 'unsorted',
-        merchant: t.merchant,
-        who: t.user || 'Unknown', // the account's owner (or the joint account)
-        amount: Math.abs(t.amount),
-      }));
-    trip.events = events
-      .filter((e) => e.date >= trip.start && e.date <= trip.end)
-      .sort((x, y) => `${x.date} ${x.startTime || ''}`.localeCompare(`${y.date} ${y.startTime || ''}`))
-      .map((e) => ({
-        id: e.id,
-        date: e.date,
-        time: e.startTime,
-        title: e.title,
-        budget: e.budget,
-        part: HOLIDAY_SUB_CATEGORIES.includes(e.subCategory) ? e.subCategory : 'unsorted',
-      }));
-  });
+  TRIPS.forEach((trip) => Object.assign(trip, tripSpending(trip, tagged, events)));
 }
 
 // ============================================================
@@ -268,43 +223,6 @@ function dateRange(trip, month = 'long') {
 
 const sum = (values) => values.reduce((s, v) => s + v, 0);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-/**
- * A trip's events with what's been spent against each: `paid`, from the
- * spending in its part (on its day, unless it's an essential, often paid
- * for on another day), the last event of those taking whatever's over; and
- * `left`, what's still held for it, so spending and plan aren't counted
- * twice. A finished event with spending against it holds nothing; one with
- * none holds its budget (the payment may not have come through) until the
- * trip's over. A flight or stay with spending against it is settled however
- * far off it is: it's booked, so nothing more is coming. A transaction or
- * event yet to be sorted is never paired up.
- */
-function settleEvents(trip, status) {
-  const pairing = (item) => (ESSENTIAL_PARTS.has(item.part) ? item.part : `${item.part} ${item.date}`);
-  const unspent = {};
-  const lastEvent = {};
-  trip.txs.filter((t) => t.part !== 'unsorted').forEach((t) => { unspent[pairing(t)] = (unspent[pairing(t)] || 0) + t.amount; });
-  trip.events.forEach((e) => { lastEvent[pairing(e)] = e; });
-  return trip.events.map((e) => {
-    const key = pairing(e);
-    const available = e.part === 'unsorted' ? 0 : unspent[key] || 0;
-    const paid = lastEvent[key] === e ? available : Math.min(e.budget, available);
-    if (e.part !== 'unsorted') unspent[key] = available - paid;
-    const finished = status === 'done' || ((e.date < TODAY || BOOKED_PARTS.has(e.part)) && paid > 0);
-    return { ...e, paid, left: finished ? 0 : Math.max(0, e.budget - paid) };
-  });
-}
-
-/**
- * The budget of a flight or stay that's been booked: what's booked, plus any
- * event in the part still to be paid for (a second hotel, say). Null while
- * it isn't booked, when its saved budget stands. `spending` is anything with
- * byPart and heldBy, like a trip's model.
- */
-const bookedBudget = ({ byPart, heldBy }, part) => (BOOKED_PARTS.has(part) && byPart[part] > 0
-  ? byPart[part] + (heldBy[part] || 0)
-  : null);
 
 /** The pot: paid into monthly from its start until the month of the trip (or this month). Null without one. */
 function potModel(trip, budget) {
@@ -366,11 +284,8 @@ function tripModel(trip) {
   // The budget in force: the saved parts, with what's booked standing in for a booked
   // part's estimate (which stays saved, so it comes back if the booking is re-filed).
   // A trip with no parts has only its total, or no budget at all, and keeps it.
-  const hasParts = Object.keys(trip.budget).length > 0;
-  const parts = hasParts ? Object.fromEntries(BUDGET_PARTS
-    .map((part) => [part, bookedBudget({ byPart, heldBy }, part) ?? (trip.budget[part] || 0)])
-    .filter(([, amount]) => amount > 0)) : {};
-  const budget = hasParts ? sum(Object.values(parts)) : trip.total ?? 0;
+  // (budgetInForce, shared with the Overview and Calendar, so they budget a trip just as this page does)
+  const { parts, budget } = budgetInForce(trip);
   const pot = potModel(trip, budget);
 
   // Allocated: what's gone, what events hold, and each essential's budget, set aside until the trip's over.

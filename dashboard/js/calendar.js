@@ -28,10 +28,8 @@ import {
   forecastSpend,
   indexEvents,
   lastLoadedDate,
-  monthSalary,
   pad2,
   shiftMonth,
-  spendingAllowance,
   sumAbs,
   todayIso,
 } from './forecast.js';
@@ -41,12 +39,14 @@ import {
   catById,
   finishLoading,
   getMonthTransactions,
+  isEverydayExpense,
   isExpense,
   isVariableExpense,
-  MONTHLY_SAVINGS_TARGET,
   showLoadError,
   state,
 } from './state.js';
+import { everydayBudget, HOLIDAYS_GROUP, loadTripBudgets, monthBudgets } from './trip-budgets.js';
+import { loadMonthlyBudgets } from './budgets-api.js';
 import { asSheet, isPhone } from './sheet.js';
 import { providePalette } from './palette.js';
 import { initSync } from './sync.js';
@@ -105,6 +105,18 @@ function renderBreakdown(prefix, segments, rows) {
   `).join('');
 }
 
+/**
+ * How the forecast's Holidays line was reached, trip by trip: "Lisbon
+ * budget" until its last day has loaded, "Lisbon actual" after (or "spent
+ * so far" when that's already past its budget), with any Holiday spending
+ * outside a trip.
+ */
+function holidayDetail(forecast) {
+  const parts = forecast.trips.map((t) => escapeAttr(`${t.name} ${t.done ? 'actual' : t.actual > t.budget ? 'spent so far' : 'budget'}`));
+  if (forecast.holidayOutside > 0) parts.push(`${currencyShort(forecast.holidayOutside)} outside a trip`);
+  return parts.length ? parts.join(' · ') : 'No trips this month';
+}
+
 /** Forecast spend card: what the month's total is expected to be, and why. */
 function renderForecastBreakdown(forecast) {
   document.getElementById('cal-forecast').innerHTML = moneyMarkup(currency(forecast.total));
@@ -114,8 +126,9 @@ function renderForecastBreakdown(forecast) {
 
   const parts = [
     { label: 'Fixed expenses', detail: 'Average of the last 3 months', amount: forecast.fixed, color: '--forecast-fixed' },
-    { label: 'Spent so far', detail: 'Excluding fixed expenses', amount: forecast.spent, color: '--forecast-spent' },
+    { label: 'Spent so far', detail: 'Excluding fixed expenses & holidays', amount: forecast.spent, color: '--forecast-spent' },
     { label: 'Projected spending', detail: `${currency(forecast.dailyAvg)}/day × ${plural(forecast.daysLeft, 'day')} · excl. fixed & holidays`, amount: forecast.projected, color: '--forecast-projected' },
+    { label: 'Holidays', detail: holidayDetail(forecast), amount: forecast.holidays, color: '--cat-holiday' },
     { label: 'Upcoming events', detail: forecast.eventCount ? `${plural(forecast.eventCount, 'event')} still to come` : 'No events still to come', amount: forecast.eventBudget, color: '--forecast-events' },
   ];
   renderBreakdown('cal-forecast', parts, [
@@ -126,11 +139,13 @@ function renderForecastBreakdown(forecast) {
 
 /**
  * "Max spend per day": how much can be spent on each day not loaded yet
- * while still hitting the savings target.
+ * while staying within the month's budgets.
  *
- *   allowed   = last month's salary − MONTHLY_SAVINGS_TARGET
- *   remaining = allowed − spent so far (excl. fixed)
+ *   allowed   = the sum of the month's budgets in Budget vs Actual
+ *               (its trips' budgets included)
+ *   remaining = allowed − spent so far (excl. fixed & holidays)
  *                       − fixed expenses (3-month average)
+ *                       − holidays (budget until the trip's done, then actual)
  *                       − budgets of events still to come (days not loaded yet)
  *   max/day   = remaining ÷ days not loaded yet
  */
@@ -139,17 +154,10 @@ function renderMaxSpendPerDay(month, forecast) {
   const note = document.getElementById('cal-max-day-note');
   note.className = 'stat-tile__delta';
 
-  const prev = shiftMonth(month, -1);
-  const salary = monthSalary(prev);
-  if (salary <= 0) {
-    value.textContent = '—';
-    note.textContent = `Needs last month's salary — none found in ${monthName(prev)}`;
-    renderBreakdown('cal-max-day', [], []);
-    return;
-  }
-
-  const allowed = salary - MONTHLY_SAVINGS_TARGET;
-  const remaining = allowed - forecast.spent - forecast.fixed - forecast.eventBudget;
+  const budgets = monthBudgets(month);
+  const allowed = Object.values(budgets).reduce((s, v) => s + v, 0);
+  const tripBudget = budgets[HOLIDAYS_GROUP] || 0;
+  const remaining = allowed - forecast.spent - forecast.fixed - forecast.holidays - forecast.eventBudget;
   const perDay = forecast.daysLeft ? remaining / forecast.daysLeft : null;
 
   if (remaining <= 0) {
@@ -164,18 +172,26 @@ function renderMaxSpendPerDay(month, forecast) {
     note.textContent = `${currency(remaining)} left over ${plural(forecast.daysLeft, 'day')}`;
   }
 
-  // The bar is the month's spending budget, split into what's committed and what's left.
+  // The bar is the month's budget, split into what's committed and what's left.
   const committed = [
     { label: 'Spent so far', amount: forecast.spent, color: '--forecast-spent' },
     { label: 'Fixed expenses', amount: forecast.fixed, color: '--forecast-fixed' },
+    { label: 'Holidays', amount: forecast.holidays, color: '--cat-holiday' },
     { label: 'Upcoming events', amount: forecast.eventBudget, color: '--forecast-events' },
   ];
   const segments = [...committed, { label: 'Left to spend', amount: Math.max(0, remaining), color: '--forecast-projected' }];
   renderBreakdown('cal-max-day', segments, [
-    { op: '', label: 'Available to spend', detail: `${currencyShort(salary)} ${monthName(prev)} salary − ${currencyShort(MONTHLY_SAVINGS_TARGET)} savings target`, amount: currency(allowed), kind: 'subtotal' },
-    { op: '−', ...committed[0], detail: 'Excluding fixed expenses', amount: currency(forecast.spent) },
+    {
+      op: '',
+      label: 'Available to spend',
+      detail: tripBudget ? `${monthName(month)}'s budgets, incl. ${currencyShort(tripBudget)} for trips` : `Sum of ${monthName(month)}'s budgets`,
+      amount: currency(allowed),
+      kind: 'subtotal',
+    },
+    { op: '−', ...committed[0], detail: 'Excluding fixed expenses & holidays', amount: currency(forecast.spent) },
     { op: '−', ...committed[1], detail: 'Average of the last 3 months', amount: currency(forecast.fixed) },
-    { op: '−', ...committed[2], detail: forecast.eventCount ? `${plural(forecast.eventCount, 'event')} still to come` : 'No events still to come', amount: currency(forecast.eventBudget) },
+    { op: '−', ...committed[2], detail: holidayDetail(forecast), amount: currency(forecast.holidays) },
+    { op: '−', ...committed[3], detail: forecast.eventCount ? `${plural(forecast.eventCount, 'event')} still to come` : 'No events still to come', amount: currency(forecast.eventBudget) },
     { op: '=', label: 'Left to spend', color: remaining > 0 ? '--forecast-projected' : null, amount: currency(remaining), kind: 'subtotal', negative: remaining < 0 },
     ...(perDay !== null && remaining > 0 ? [
       { op: '÷', label: 'Max spend per day', detail: `${currency(remaining)} ÷ ${plural(forecast.daysLeft, 'day')} without transactions yet`, amount: currency(perDay), kind: 'total' },
@@ -191,29 +207,35 @@ function monthIncome(month) {
 }
 
 /**
- * "Forecast savings": income minus forecast spend, against
- * MONTHLY_SAVINGS_TARGET. Income is this month's salary + interest, plus
- * last month's salary for anyone whose pay hasn't landed yet
- * (expectedSalaries) — the same assumption the Savings chart makes.
+ * "Forecast savings": income minus forecast spend, against a target of
+ * what the month would save by spending exactly its budgets — income
+ * minus the sum of Budget vs Actual's budgets (its trips' included). So
+ * the gap is how far the forecast is under or over those budgets. Income
+ * is this month's salary + interest, plus last month's salary for anyone
+ * whose pay hasn't landed yet (expectedSalaries) — the same assumption
+ * the Savings chart makes.
  */
 function renderForecastSavings(month, forecast) {
   const expected = expectedSalaries(month);
   const income = monthIncome(month) + expected.reduce((s, e) => s + e.amount, 0);
+  const budgeted = Object.values(monthBudgets(month)).reduce((s, v) => s + v, 0);
   const savings = income - forecast.total;
-  const gap = savings - MONTHLY_SAVINGS_TARGET;
+  const target = income - budgeted;
+  const gap = savings - target;
 
   document.getElementById('cal-savings').innerHTML = moneyMarkup(currency(savings));
-  document.getElementById('cal-savings-bar').style.width = `${Math.max(0, Math.min(1, savings / MONTHLY_SAVINGS_TARGET)) * 100}%`;
+  document.getElementById('cal-savings-bar').style.width = `${target > 0 ? Math.max(0, Math.min(1, savings / target)) * 100 : savings > 0 ? 100 : 0}%`;
   const note = document.getElementById('cal-savings-note');
   note.className = `stat-tile__delta stat-tile__delta--truncate ${gap >= 0 ? 'is-positive' : 'is-negative'}`;
   note.textContent = gap >= 0
-    ? `${currencyShort(gap)} above ${currencyShort(MONTHLY_SAVINGS_TARGET)} target`
-    : `${currencyShort(-gap)} short of ${currencyShort(MONTHLY_SAVINGS_TARGET)} target`;
+    ? `${currencyShort(gap)} above ${currencyShort(target)} target`
+    : `${currencyShort(-gap)} short of ${currencyShort(target)} target`;
   const assumed = expected.length
     ? ` — assumes last month's salary for ${expected.map((e) => `${e.person} (${currency(e.amount)})`).join(', ')}`
     : '';
   document.getElementById('cal-savings-tile').title =
-    `Income ${currency(income)}${assumed} − forecast spend ${currency(forecast.total)}`;
+    `Income ${currency(income)}${assumed} − forecast spend ${currency(forecast.total)}.`
+    + ` Target: income − ${currency(budgeted)} of budgets (Budget vs Actual)`;
 }
 
 /**
@@ -307,11 +329,10 @@ function renderAll() {
   const heaviest = Object.entries(days).sort((a, b) => b[1].total - a[1].total)[0];
   document.getElementById('cal-total').innerHTML = moneyMarkup(currency(total));
   document.getElementById('cal-total-note').textContent = `${spendDays} spending day${spendDays === 1 ? '' : 's'}`;
-  // Averages leave out fixed expenses so rent and bills don't inflate a typical day.
-  const variableTotals = Object.values(days).map((d) => d.txs.filter(isVariableExpense).reduce((s, t) => s + Math.abs(t.amount), 0));
-  const variableTotal = variableTotals.reduce((s, v) => s + v, 0);
-  document.getElementById('cal-avg').innerHTML = moneyMarkup(currency(variableTotal / daysInMonth));
-  document.getElementById('cal-avg-note').textContent = 'Excluding Fixed Expenses';
+  // Averages leave out fixed expenses and holidays so rent, bills and trips don't inflate a typical day.
+  const everydayTotal = Object.values(days).reduce((s, d) => s + sumAbs(d.txs.filter(isEverydayExpense)), 0);
+  document.getElementById('cal-avg').innerHTML = moneyMarkup(currency(everydayTotal / daysInMonth));
+  document.getElementById('cal-avg-note').textContent = 'Excl. fixed & holidays';
   // Forecast and daily limit only make sense for the month we're in.
   const isCurrentMonth = month === todayIso().slice(0, 7);
   document.getElementById('cal-forecast-tile').hidden = !isCurrentMonth;
@@ -413,14 +434,11 @@ function categoryDots(day) {
 }
 
 /**
- * The everyday budget for one day of a month: the month's spending
- * allowance (last month's salary − savings target), minus the 3-month
- * average of fixed costs, spread evenly over the month. Null without a salary.
+ * The everyday budget for one day of a month: the month's budgets less
+ * Fixed Expenses and Holidays (everydayBudget), spread evenly over the month.
  */
 function dailyBudget(month) {
-  const allowance = spendingAllowance(month);
-  if (allowance === null) return null;
-  return Math.max(0, (allowance - forecastSpend(month).fixed) / daysIn(month));
+  return Math.max(0, everydayBudget(month) / daysIn(month));
 }
 
 /** The day panel's bar: that day's everyday spending against the daily budget. */
@@ -431,8 +449,9 @@ function renderDayBudget(iso, day) {
   box.hidden = budget === null || !budget || !loaded;
   if (box.hidden) return;
 
-  const everyday = sumAbs((day?.txs || []).filter(isVariableExpense));
+  const everyday = sumAbs((day?.txs || []).filter(isEverydayExpense));
   const fixed = sumAbs((day?.txs || []).filter((t) => t.category === 'fixed_expense'));
+  const holidays = sumAbs((day?.txs || []).filter((t) => isExpense(t) && t.category === 'holiday'));
   const over = everyday > budget;
   box.classList.toggle('is-over', over);
   document.getElementById('day-budget-text').textContent = `${currency(everyday)} of ${currency(budget)} daily budget`;
@@ -440,7 +459,8 @@ function renderDayBudget(iso, day) {
     ? `${currency(everyday - budget)} over`
     : `${currency(budget - everyday)} left`;
   document.getElementById('day-budget-fill').style.width = `${Math.min(100, (everyday / budget) * 100)}%`;
-  document.getElementById('day-budget-note').textContent = fixed ? `Plus ${currency(fixed)} of fixed costs, which aren't counted here.` : '';
+  const notCounted = [fixed && `${currency(fixed)} of fixed costs`, holidays && `${currency(holidays)} of holidays`].filter(Boolean);
+  document.getElementById('day-budget-note').textContent = notCounted.length ? `Plus ${notCounted.join(' and ')}, which aren't counted here.` : '';
 }
 
 /** Lists the selected day's expenses (largest first) and its calendar events. */
@@ -563,6 +583,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     initCalendarInteractions();
 
     providePalette({ transactions: TRANSACTIONS, month: () => state.month, setMonth }); // quick find (⌘K) changes month in place
+
+    // Max spend per day works from the month's budgets and its trips': this device's copies now,
+    // Supabase's when they arrive (a failed fetch keeps the copies, or the defaults).
+    loadMonthlyBudgets({ onChange: renderAll, onError: (error) => console.error('[Ledger] Could not load the monthly budgets:', error) });
+    loadTripBudgets(renderAll);
 
     renderAll();
     finishLoading();

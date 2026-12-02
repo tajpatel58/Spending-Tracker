@@ -11,6 +11,7 @@
  */
 
 import { supabaseClient } from './auth.js';
+import { MONTHLY_BUDGETS } from './state.js';
 
 /** Every saved month's budgets: { '2026-10': { Groceries: 300, ... }, ... }. */
 export async function fetchMonthlyBudgets() {
@@ -36,4 +37,36 @@ export async function saveMonthlyBudgets(month, budgets) {
   if (error) throw error;
   if (!data?.length) throw Object.assign(new Error(`No budgets were saved (${month})`), { code: 'NO_ROWS' });
   return data[0].budgets;
+}
+
+// ---- This device's copy, shared by the Overview and Calendar ----------
+
+const BUDGETS_CACHE_KEY = 'ledger-monthly-budgets'; // also cleared on sign-out (auth.js clearLocalData)
+
+/** Replaces MONTHLY_BUDGETS with `budgets` ({ '2026-10': {...} }) and keeps a copy on this device. */
+export function storeMonthlyBudgets(budgets) {
+  Object.keys(MONTHLY_BUDGETS).forEach((month) => delete MONTHLY_BUDGETS[month]);
+  Object.assign(MONTHLY_BUDGETS, budgets);
+  try { localStorage.setItem(BUDGETS_CACHE_KEY, JSON.stringify(MONTHLY_BUDGETS)); } catch { /* storage unavailable */ }
+}
+
+/**
+ * Fills MONTHLY_BUDGETS from this device's copy straight away (call before
+ * the first render), then fetches the saved budgets from Supabase and calls
+ * `onChange` if they differ, or `onError(error)` if the fetch fails (the
+ * defaults, or the copy, stay in place).
+ */
+export function loadMonthlyBudgets({ onChange = () => {}, onError = () => {} } = {}) {
+  try {
+    const cached = JSON.parse(localStorage.getItem(BUDGETS_CACHE_KEY));
+    if (cached && typeof cached === 'object') Object.assign(MONTHLY_BUDGETS, cached);
+  } catch { /* storage unavailable, or nothing kept yet */ }
+
+  fetchMonthlyBudgets()
+    .then((budgets) => {
+      const changed = JSON.stringify(budgets) !== JSON.stringify(MONTHLY_BUDGETS);
+      storeMonthlyBudgets(budgets);
+      if (changed) onChange();
+    })
+    .catch(onError);
 }
