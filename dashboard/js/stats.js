@@ -24,8 +24,8 @@ import { currency, currencyShort, escapeAttr, moneyMarkup, signedFixed } from '.
 import { motion } from './motion.js';
 import {
   BUDGET_GROUP_COLORS,
+  everydayDailyAverage,
   getMonthTransactions,
-  isEverydayExpense,
   isExpense,
   isHeroExpense,
   state,
@@ -221,8 +221,9 @@ export function renderStats() {
     + (expenseCount ? ` · ${currency(avg)} avg` : '');
 
   document.getElementById('stat-daily-avg').innerHTML = moneyMarkup(currency(figures.dailyAvg));
-  document.getElementById('stat-daily-note').textContent = 'Excl. fixed & holidays';
-  document.getElementById('stat-daily-avg').title = upTo ? `Spending, less fixed expenses and holidays, over the ${upTo} days loaded so far` : '';
+  const spendingDays = `${figures.spendingDays} day${figures.spendingDays === 1 ? '' : 's'} with spending`;
+  document.getElementById('stat-daily-note').textContent = `${spendingDays} · excl. fixed & holidays`;
+  document.getElementById('stat-daily-avg').title = `Spending, less fixed expenses and holidays, averaged over the ${spendingDays}${upTo ? ` (of ${upTo} days loaded so far)` : ''}`;
 
   renderOverBudget(state.month);
 
@@ -360,7 +361,7 @@ export function initPaceToggles() {
  * A month's figures for the four smaller tiles (and their sparklines).
  * Income counts any salary still expected this month (expectedSalaries),
  * so Income and Total saved don't dip while a payday is still to come.
- * The daily average leaves out fixed expenses and holidays, and is over the days loaded so far (all of them once the
+ * The daily average leaves out fixed expenses and holidays, and is over the days that had any such spending (all of them once the
  * month is complete). With `upTo`, Total saved and Over budget count only
  * spending in the month's first `upTo` days, set against the whole
  * month's income, to compare with a month still coming in.
@@ -378,7 +379,7 @@ function monthFigures(month, upTo = null) {
     income,
     expected,
     saved: income - sumAbs(transactionsTo(month, upTo).filter(isExpense)),
-    dailyAvg: sumAbs(txs.filter(isEverydayExpense)) / (daysLoaded(month) || daysIn(month)),
+    ...(({ avg, days }) => ({ dailyAvg: avg, spendingDays: days }))(everydayDailyAverage(txs)),
     overBudget: Object.keys(budgets).filter((group) => (actualByGroup[group] || 0) > budgets[group]),
   };
 }

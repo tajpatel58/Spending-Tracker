@@ -39,6 +39,7 @@ import {
   catById,
   finishLoading,
   getMonthTransactions,
+  everydayDailyAverage,
   isEverydayExpense,
   isExpense,
   isVariableExpense,
@@ -330,9 +331,10 @@ function renderAll() {
   document.getElementById('cal-total').innerHTML = moneyMarkup(currency(total));
   document.getElementById('cal-total-note').textContent = `${spendDays} spending day${spendDays === 1 ? '' : 's'}`;
   // Averages leave out fixed expenses and holidays so rent, bills and trips don't inflate a typical day.
-  const everydayTotal = Object.values(days).reduce((s, d) => s + sumAbs(d.txs.filter(isEverydayExpense)), 0);
-  document.getElementById('cal-avg').innerHTML = moneyMarkup(currency(everydayTotal / daysInMonth));
-  document.getElementById('cal-avg-note').textContent = 'Excl. fixed & holidays';
+  // Per day that had any such spending, so quiet days don't pull a typical day down.
+  const daily = everydayDailyAverage(getMonthTransactions(month));
+  document.getElementById('cal-avg').innerHTML = moneyMarkup(currency(daily.avg));
+  document.getElementById('cal-avg-note').textContent = `${daily.days} day${daily.days === 1 ? '' : 's'} with spending · excl. fixed & holidays`;
   // Forecast and daily limit only make sense for the month we're in.
   const isCurrentMonth = month === todayIso().slice(0, 7);
   document.getElementById('cal-forecast-tile').hidden = !isCurrentMonth;

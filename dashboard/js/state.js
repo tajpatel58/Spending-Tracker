@@ -169,6 +169,19 @@ export function isEverydayExpense(t) {
   return isVariableExpense(t) && t.category !== 'holiday';
 }
 
+/**
+ * The average everyday spend (isEverydayExpense: no fixed costs or
+ * holidays) per day that had any: days with nothing spent don't pull it
+ * down, so it reads as what a typical spending day costs.
+ *   { avg, days } — days is how many days had everyday spending
+ */
+export function everydayDailyAverage(txs) {
+  const everyday = txs.filter(isEverydayExpense);
+  const days = new Set(everyday.map((t) => t.date)).size;
+  const total = everyday.reduce((s, t) => s + Math.abs(t.amount), 0);
+  return { avg: days ? total / days : 0, days };
+}
+
 /** What the Total spend tile counts, as its "Fixed" and "Holidays" switches are set. */
 export function isHeroExpense(t) {
   if (!isExpense(t)) return false;
