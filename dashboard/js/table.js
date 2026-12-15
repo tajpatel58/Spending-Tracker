@@ -28,6 +28,7 @@ import { isDiscreet } from './discreet.js';
 import { renderMonthOptions, setSearch } from './filters.js';
 import { currency, escapeAttr, formatDate, remembered } from './format.js';
 import { scheduleRender } from './main.js';
+import { HOLIDAY_PARTS, HOLIDAY_SUB_CATEGORIES, TRIP_CATEGORY } from './trip-budgets.js';
 import { openMenu } from './menu.js';
 import { closeOpenRow, initRowSwipe } from './row-swipe.js';
 import { isPhone } from './sheet.js';
@@ -87,6 +88,13 @@ function dayHeading(iso) {
 
 // Every category as a menu item, built once.
 const CATEGORY_ITEMS = CATEGORIES.map((c) => ({ value: c.id, label: c.label, color: c.color, icon: categoryIcon(c.id) }));
+// The Holiday sub-categories, offered straight after Holiday is picked (as on the Trips page), then "Sort later".
+const HOLIDAY_ITEMS = [...HOLIDAY_SUB_CATEGORIES, 'unsorted'].map((id) => ({
+  value: id,
+  label: id === 'unsorted' ? 'Sort later' : HOLIDAY_PARTS[id].label,
+  color: HOLIDAY_PARTS[id].color,
+  icon: categoryIcon(HOLIDAY_PARTS[id].icon),
+}));
 
 // Phones: rows read as plain text, and the one being edited (from its Edit action) has its fields switched on.
 let editingRowId = null;
@@ -305,18 +313,46 @@ export function initTableEditing() {
   document.addEventListener('click', () => { pressingRow = false; leaveEditing(); });
   document.addEventListener('pointercancel', () => { pressingRow = false; });
 
-  /** Moves a transaction to another category (with Undo). */
-  const changeCategory = (txId, next) => {
+  /**
+   * Moves a transaction to another category (with Undo). Moving it to
+   * Holiday can file it under a sub-category in the same edit (`sub`, or
+   * null to leave it to sort on the Trips page): one save, one Undo.
+   */
+  const changeCategory = (txId, next, sub) => {
     const tx = (TRANSACTIONS[state.month] || []).find((t) => t.id === txId);
     if (!tx || tx.category === next) return;
-    const previous = tx.category;
+    const previous = { category: tx.category, sub: tx.subCategory ?? null };
+    const withSub = sub !== undefined;
+    // The part it ends up under: the one picked, or (left as it was) one it had from before.
+    const filedUnder = next === TRIP_CATEGORY && HOLIDAY_SUB_CATEGORIES.includes(withSub ? sub : tx.subCategory) ? (withSub ? sub : tx.subCategory) : null;
     const rerender = () => scheduleRender('stats', 'category', 'user', 'budget', 'table');
+    const set = ({ category, sub: value }) => {
+      tx.category = category;
+      if (withSub) tx.subCategory = value;
+      rerender();
+    };
     editWithUndo({
-      apply: () => { tx.category = next; rerender(); },
-      revert: () => { tx.category = previous; rerender(); },
-      save: () => updateTransactionCategory(txId, next),
-      unsave: () => updateTransactionCategory(txId, previous),
-      message: `Moved ${tx.merchant} to ${catById[next].label}`,
+      apply: () => set({ category: next, sub }),
+      revert: () => set(previous),
+      save: () => updateTransactionCategory(txId, next, withSub ? sub : undefined),
+      unsave: () => updateTransactionCategory(txId, previous.category, withSub ? previous.sub : undefined),
+      message: `Moved ${tx.merchant} to ${catById[next].label}${filedUnder ? ` · ${HOLIDAY_PARTS[filedUnder].label}` : ''}`,
+    });
+  };
+
+  /**
+   * Picking Holiday asks which part of the trip it was, in a second menu
+   * in the same place. Closing that menu without a choice still moves it
+   * to Holiday, left to sort on the Trips page.
+   */
+  const chooseHolidayPart = (button, tx) => {
+    openMenu({
+      anchor: button,
+      label: `Holiday sub-category for ${tx.merchant}`,
+      value: HOLIDAY_SUB_CATEGORIES.includes(tx.subCategory) ? tx.subCategory : undefined,
+      items: HOLIDAY_ITEMS,
+      onSelect: (sub) => changeCategory(tx.id, TRIP_CATEGORY, sub === 'unsorted' ? null : sub),
+      onDismiss: () => changeCategory(tx.id, TRIP_CATEGORY),
     });
   };
 
@@ -331,7 +367,7 @@ export function initTableEditing() {
       label: `Category for ${tx.merchant}`,
       value: tx.category,
       items: CATEGORY_ITEMS,
-      onSelect: (next) => changeCategory(txId, next),
+      onSelect: (next) => (next === TRIP_CATEGORY ? chooseHolidayPart(button, tx) : changeCategory(txId, next)),
     });
   });
 

@@ -55,6 +55,7 @@ import {
   BUDGET_PARTS,
   budgetInForce,
   ESSENTIAL_PARTS,
+  HOLIDAY_PARTS,
   HOLIDAY_SUB_CATEGORIES,
   partBudgets,
   settleEvents,
@@ -68,24 +69,8 @@ import { createTrip, deleteTrip, fetchTrips, updateTrip, updateTripBudgets } fro
 // TRIPS
 // ============================================================
 
-/**
- * The parts of a trip: the Holiday sub-categories a transaction can be
- * given (manual_sub_category in transactions_metadata, stored by id, e.g.
- * 'flights'), plus 'unsorted' for Holiday spending not given one yet.
- * Each is drawn with a category's icon and colour. To change the
- * sub-categories, edit this list (and HOLIDAY_SUB_CATEGORIES in trip-budgets.js).
- */
-const PARTS = {
-  flights:    { label: 'Flights',        icon: 'holiday',    color: 'var(--cat-holiday)' },
-  stay:       { label: 'Stay',           icon: 'housing',    color: 'var(--cat-health)' }, // not --cat-housing: too close to Flights' purple
-  food:       { label: 'Food & drink',   icon: 'dining',     color: 'var(--cat-dining)' },
-  activities: { label: 'Activities',     icon: 'activities', color: 'var(--cat-activities)' },
-  transport:  { label: 'Getting around', icon: 'transport',  color: 'var(--cat-transport)' },
-  parking:    { label: 'Parking',        icon: 'parking',    color: 'var(--cat-groceries)' },
-  shopping:   { label: 'Shopping',       icon: 'shopping',   color: 'var(--cat-shopping)' },
-  other:      { label: 'Other',          icon: 'other',      color: 'var(--cat-birthday)' },
-  unsorted:   { label: 'To sort',        icon: 'other',      color: 'var(--cat-other)' }, // no sub-category yet
-};
+/** The parts of a trip: the Holiday sub-categories, plus 'unsorted' (trip-budgets.js HOLIDAY_PARTS, shared with the transactions table). */
+const PARTS = HOLIDAY_PARTS;
 
 /** A row of the Supabase `trips` table as a trip: where and when, with its spending and events tagged in by tagTrips. */
 const fromRow = (row) => {

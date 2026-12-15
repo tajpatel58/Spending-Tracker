@@ -10,11 +10,16 @@
 
 import { supabaseClient } from './auth.js';
 
-/** Sets a transaction's category. */
-export async function updateTransactionCategory(transactionId, categoryId) {
+/**
+ * Sets a transaction's category, and with `subCategory` (a Holiday
+ * sub-category, or null to clear it) its sub-category in the same write.
+ */
+export async function updateTransactionCategory(transactionId, categoryId, subCategory) {
+  const changes = { manual_category: categoryId };
+  if (subCategory !== undefined) changes.manual_sub_category = subCategory;
   const { error } = await supabaseClient
     .from('transactions_metadata')
-    .update({ manual_category: categoryId })
+    .update(changes)
     .eq('event_id', transactionId);
 
   if (error) throw error;
