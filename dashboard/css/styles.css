@@ -4451,7 +4451,8 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 }
 .trip-new-btn:active { transform: scale(0.97); }
 .trip-new-btn:focus-visible { outline: 1.5px solid var(--ring); outline-offset: 2px; }
-/* "Delete trip": a quiet outlined pill that turns rose on hover. */
+/* "Edit dates" and "Delete trip": quiet outlined pills; Edit warms to gold on hover, Delete to rose. */
+.trip-edit-btn,
 .trip-delete-btn {
   display: inline-flex;
   align-items: center;
@@ -4467,12 +4468,13 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   cursor: pointer;
   transition: color var(--motion-base) var(--ease-out), border-color var(--motion-base) var(--ease-out), background var(--motion-base) var(--ease-out), transform var(--motion-fast) var(--ease-out);
 }
-.trip-delete-btn[hidden] { display: none; }
+.trip-edit-btn[hidden], .trip-delete-btn[hidden] { display: none; }
 @media (hover: hover) {
+  .trip-edit-btn:hover { color: var(--text); border-color: var(--gold); background: var(--gold-soft); }
   .trip-delete-btn:hover { color: var(--rose); border-color: color-mix(in srgb, var(--rose) 50%, transparent); background: var(--rose-soft); }
 }
-.trip-delete-btn:active { transform: scale(0.97); }
-.trip-delete-btn:focus-visible { outline: 1.5px solid var(--ring); outline-offset: 2px; }
+.trip-edit-btn:active, .trip-delete-btn:active { transform: scale(0.97); }
+.trip-edit-btn:focus-visible, .trip-delete-btn:focus-visible { outline: 1.5px solid var(--ring); outline-offset: 2px; }
 
 /* Home: four tiles across, then the places. */
 .stats-grid.trips-glance { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -4590,12 +4592,24 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   max-height: calc(100dvh - 32px);
   padding: 0;
   color: var(--text);
-  background: var(--glass-3);
-  -webkit-backdrop-filter: var(--backdrop-float);
-  backdrop-filter: var(--backdrop-float);
+  background: transparent;
   border: var(--hairline) solid var(--tile-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-3);
+}
+/* The frosted glass sits on a layer behind the form, not on the dialog:
+   a backdrop-filter makes its element the containing block for anything
+   position: fixed inside it, which would pin the date picker to the
+   dialog (and clip it out of sight) rather than to the screen. */
+.trip-dialog::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--glass-3);
+  -webkit-backdrop-filter: var(--backdrop-float);
+  backdrop-filter: var(--backdrop-float);
+  border-radius: inherit;
 }
 .trip-dialog::backdrop { background: var(--scrim); -webkit-backdrop-filter: blur(var(--blur-sm)); backdrop-filter: blur(var(--blur-sm)); }
 .trip-dialog[open] { animation: dialog-in 280ms var(--ease-out) backwards; } /* no lasting transform: the date picker inside is position: fixed */
@@ -4701,8 +4715,8 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   .trip-event__budget { font-size: 13px; }
   .page-heading .trips-actions { grid-column: 2; grid-row: 2; gap: var(--space-2); }
   .trip-new-btn { padding: 7px 12px 7px 10px; font-size: var(--fs-small); }
-  .trip-delete-btn { padding: 7px; }
-  .trip-delete-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } /* icon only on phones */
+  .trip-edit-btn, .trip-delete-btn { padding: 7px; }
+  .trip-edit-btn span, .trip-delete-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } /* icon only on phones */
   .places { grid-template-columns: minmax(0, 1fr); padding: var(--space-4) var(--tile-gutter) var(--tile-gutter); }
   .place__name { font-size: var(--fs-title); }
   .place__meta, .place__figure.is-empty { font-size: var(--fs-small); }

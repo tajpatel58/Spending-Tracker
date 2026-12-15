@@ -62,7 +62,7 @@ import {
   TRIP_CATEGORY,
   tripSpending,
 } from './trip-budgets.js';
-import { createTrip, deleteTrip, fetchTrips, updateTripBudgets } from './trips-api.js';
+import { createTrip, deleteTrip, fetchTrips, updateTrip, updateTripBudgets } from './trips-api.js';
 
 // ============================================================
 // TRIPS
@@ -1577,7 +1577,7 @@ function describeError(error) {
     return `Supabase is missing a column: ${message}`;
   }
   if (error?.code === 'NO_ROWS') {
-    return 'Supabase didn’t save that change: the trips table needs a row-level security policy that allows it (update to edit a budget, delete to delete a trip).';
+    return 'Supabase didn’t save that change: the trips table needs a row-level security policy that allows it (update to edit a trip or its budget, delete to delete a trip).';
   }
   if (error?.code === '42501' || /row-level security|permission denied/i.test(message)) {
     return 'Supabase turned this away: the trips table needs a row-level security policy that allows it.';
@@ -1597,13 +1597,16 @@ function initDialog(dialog) {
 
 /**
  * "Plan a trip": a dialog asking where and when, which saves the trip to
- * the Supabase `trips` table and then opens it. Each date opens the same
+ * the Supabase `trips` table and then opens it. "Edit dates", on a saved
+ * trip's page, opens the same dialog filled in with the trip, and saves
+ * its new place and dates over it (its spending and plan follow the new
+ * dates, as tagTrips re-reads them). Each date opens the same
  * pop-over calendar as a transaction's date (datepicker.js); choosing a
  * start date fills in the end date if it's empty or earlier, and the end
  * date can't be set before the start. The line under the dates reads
  * back the trip's length as you go.
  */
-function initNewTrip() {
+function initTripForm() {
   const dialog = document.getElementById('trip-dialog');
   const form = document.getElementById('trip-form');
   const location = document.getElementById('trip-location');
@@ -1612,6 +1615,8 @@ function initNewTrip() {
   const summary = document.getElementById('trip-form-summary');
   const error = document.getElementById('trip-form-error');
   const save = document.getElementById('trip-save');
+  /** The trip being edited, or null when planning a new one. */
+  let editing = null;
 
   const showError = (text) => {
     error.textContent = text;
@@ -1635,14 +1640,26 @@ function initNewTrip() {
       : 'Choose when you’re going';
   };
 
-  document.getElementById('trip-new').addEventListener('click', () => {
+  /** Opens the dialog, empty for a new trip or filled in with `trip` to edit it. */
+  const open = (trip = null) => {
+    editing = trip;
     form.reset();
-    setDate(start, '');
-    setDate(end, '');
+    location.value = trip?.name || '';
+    setDate(start, trip?.start || '');
+    setDate(end, trip?.end || '');
+    document.getElementById('trip-dialog-eyebrow').textContent = trip ? 'Edit trip' : 'New trip';
+    document.getElementById('trip-dialog-title').textContent = trip ? trip.name : 'Plan a trip';
+    document.getElementById('trip-save-label').textContent = trip ? 'Save changes' : 'Save trip';
     showError('');
     update();
     dialog.showModal();
-    location.focus();
+    if (!trip) location.focus();
+  };
+
+  document.getElementById('trip-new').addEventListener('click', () => open());
+  document.getElementById('trip-edit').addEventListener('click', () => {
+    const trip = TRIPS.find((t) => t.id === view.trip);
+    if (trip?.dbId) open(trip);
   });
   initDialog(dialog);
   location.addEventListener('input', () => showError(''));
@@ -1683,6 +1700,22 @@ function initNewTrip() {
     form.classList.add('is-uploading'); // shows the button's spinner (upload page styles)
     tripEdits += 1;
     try {
+      if (editing) {
+        const trip = editing;
+        if (name === trip.name && from === trip.start && to === trip.end) { dialog.close(); return; }
+        const moved = from !== trip.start || to !== trip.end;
+        const row = await updateTrip(trip.dbId, { location: name, startDate: from, endDate: to });
+        Object.assign(trip, { name: row.location, start: row.start_date, end: row.end_date });
+        if (moved) itineraryView.open.delete(trip.id); // its weeks are different weeks now
+        sortTrips();
+        tagTrips();
+        saveTrips();
+        dialog.close();
+        showToast({ message: moved ? `${trip.name} now ${dateRange(trip)}` : `${trip.name} saved` });
+        syncStepper();
+        render();
+        return;
+      }
       const trip = fromRow(await createTrip({ location: name, startDate: from, endDate: to }));
       TRIPS.push(trip);
       sortTrips();
@@ -1767,6 +1800,7 @@ function render() {
   document.getElementById('trips-home').hidden = !home;
   document.getElementById('trip-detail').hidden = home;
   document.getElementById('trip-delete').hidden = home || !TRIPS.find((t) => t.id === view.trip)?.dbId;
+  document.getElementById('trip-edit').hidden = document.getElementById('trip-delete').hidden;
   if (home) {
     renderHome();
     renderLedger();
@@ -1867,7 +1901,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('signout-button').addEventListener('click', signOut);
   document.getElementById('theme-toggle').addEventListener('click', toggleTheme);
   initTripStepper();
-  initNewTrip();
+  initTripForm();
   initDeleteTrip();
   initSubCategories();
   initBudgetEditing();

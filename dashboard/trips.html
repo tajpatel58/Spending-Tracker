@@ -214,7 +214,11 @@
     </div>
     <!-- A span, not a div: on phones the heading lays its divs out as part of its own grid. -->
     <span class="trips-actions">
-      <!-- On a saved trip's page (trips.js initDeleteTrip); sample trips can't be deleted. -->
+      <!-- On a saved trip's page (trips.js initTripForm, initDeleteTrip); sample trips can't be edited or deleted. -->
+      <button type="button" class="trip-edit-btn" id="trip-edit" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5" stroke="currentColor"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" stroke="currentColor"/></svg>
+        <span>Edit dates</span>
+      </button>
       <button type="button" class="trip-delete-btn" id="trip-delete" hidden>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 7h14M10 4h4M7 7l.8 12a2 2 0 0 0 2 1.9h4.4a2 2 0 0 0 2-1.9L17 7M10.5 11v6M13.5 11v6" stroke="currentColor"/></svg>
         <span>Delete trip</span>
@@ -379,7 +383,7 @@
   <form class="trip-form" id="trip-form" novalidate>
     <div class="trip-form__head">
       <div>
-        <p class="trip-form__eyebrow">New trip</p>
+        <p class="trip-form__eyebrow" id="trip-dialog-eyebrow">New trip</p>
         <h2 id="trip-dialog-title">Plan a trip</h2>
       </div>
       <button type="button" class="trip-form__close" data-close aria-label="Close" title="Close">
@@ -410,7 +414,7 @@
       <button type="button" class="btn btn--ghost" data-close>Cancel</button>
       <button type="submit" class="btn btn--primary trip-form__save" id="trip-save">
         <span class="upload-submit__spinner" aria-hidden="true"></span>
-        <span>Save trip</span>
+        <span id="trip-save-label">Save trip</span>
       </button>
     </div>
   </form>

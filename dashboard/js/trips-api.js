@@ -1,7 +1,7 @@
 /**
  * trips-api.js
  * ---------------------------------------------------------------------
- * Reads, adds, updates (budgets) and deletes the household's trips in the Supabase `trips`
+ * Reads, adds, updates (place, dates, budgets) and deletes the household's trips in the Supabase `trips`
  * table (one row per trip: id, location, start_date, end_date, budget,
  * part_budgets — the budget for each part, e.g. { flights: 420 }, with
  * budget kept as their sum). Each
@@ -35,6 +35,24 @@ export async function createTrip({ location, startDate, endDate }) {
 
   if (error) throw error;
   return data;
+}
+
+/**
+ * Changes where and when a trip is ('YYYY-MM-DD' dates) and returns the
+ * stored row. Its spending and plan follow the dates (trips.js tagTrips),
+ * so nothing else needs moving. Like a budget update, one that row-level
+ * security stops changes nothing quietly: a missing row back is NO_ROWS.
+ */
+export async function updateTrip(id, { location, startDate, endDate }) {
+  const { data, error } = await supabaseClient
+    .from('trips')
+    .update({ location, start_date: startDate, end_date: endDate })
+    .eq('id', id)
+    .select(COLUMNS);
+
+  if (error) throw error;
+  if (!data?.length) throw Object.assign(new Error(`No trip was updated (id ${id})`), { code: 'NO_ROWS' });
+  return data[0];
 }
 
 /**
