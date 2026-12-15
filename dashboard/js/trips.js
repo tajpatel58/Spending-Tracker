@@ -852,8 +852,39 @@ function dayItems(m, d) {
 }
 
 /**
+ * The day's figures for the rail (desktop only; on a phone the columns'
+ * headings carry them): what's been spent in the serif, against what was
+ * planned, and a hairline bar of where it went, part by part.
+ */
+function daySummary(events, txs) {
+  const spent = sum(txs.map((t) => t.amount));
+  const planned = sum(events.map((e) => e.budget));
+  if (!spent && !planned) return '';
+  const byPart = {};
+  for (const t of txs) {
+    const part = PARTS[t.part] ? t.part : 'unsorted';
+    byPart[part] = (byPart[part] || 0) + t.amount;
+  }
+  const mix = Object.entries(byPart).filter(([, amount]) => amount > 0).sort((a, b) => b[1] - a[1]);
+  const note = spent
+    ? `spent${planned ? ` · ${currencyShort(planned)} planned` : ''}${txs.length > 1 ? ` · ${txs.length} payments` : ''}`
+    : 'planned';
+  return `
+    <div class="itinerary-day__sum">
+      <span class="itinerary-day__sum-figure">${currencyShort(spent || planned)}</span>
+      <span class="itinerary-day__sum-note">${note}</span>
+      ${mix.length ? `
+        <span class="itinerary-day__mix" aria-hidden="true">
+          ${mix.map(([part, amount]) => `<i style="--share:${amount.toFixed(2)};--part:${PARTS[part].color}" title="${PARTS[part].label} ${currencyShort(amount)}"></i>`).join('')}
+        </span>` : ''}
+    </div>`;
+}
+
+/**
  * One day of the itinerary: its number in the serif, its date and what's
- * free for it, then what's planned, in time order, beside what's been spent.
+ * free for it, then what's planned, in time order, and what's been spent.
+ * (On a phone the two sit one above the other; on a desktop the rail holds
+ * the day's figures and what's spent runs as a two-column ledger.)
  */
 function dayRow(m, d, i, stagger = i) {
   const { events, txs } = dayItems(m, d);
@@ -864,6 +895,7 @@ function dayRow(m, d, i, stagger = i) {
       <div class="itinerary-day__rail">
         <span class="itinerary-day__title">Day ${i + 1}</span>
         <p class="itinerary-day__date">${dayLabel(d.iso)}${today ? '<span class="ledger-table__flag">Today</span>' : ''}</p>
+        ${daySummary(events, txs)}
         ${m.freePerDay && (toCome || today) ? `<p class="itinerary-day__free">About ${currencyShort(m.freePerDay)} free</p>` : ''}
       </div>
       ${dayColumn({
