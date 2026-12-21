@@ -9,15 +9,19 @@
  *     anchor,   // the button that opens it (pressing it again closes it)
  *     label,    // what's being chosen, for screen readers
  *     value,    // the current choice
- *     items,    // [{ value, label, color?, icon?, tone? }]; icon is inline SVG, tone 'danger' sets it in rose
+ *     items,    // [{ value, label, color?, icon?, tone?, hint?, divided? }]; icon is inline SVG, tone 'danger'
+ *               //   sets it in rose, hint is quiet text at its end, divided puts a hairline above it
  *     onSelect, // (value) => ..., called only when the choice changes
  *     point,    // { x, y } on screen, to open there instead of beside the anchor
  *     onDismiss, // () => ..., called when it closes without a change (Esc, a click away, another menu, the ticked item)
+ *     header,   // optional { title, meta?, amount? }: what the menu is for, over its items (amount is HTML)
  *   });
  *
  * With a `point` and no `value` it is a right-click menu of actions (the
  * transactions table): it opens at the pointer, nothing is ticked, and
- * the anchor (a table row) is marked .has-menu while it's open.
+ * the anchor (a table row) is marked .has-menu while it's open; it's
+ * dressed as .menu--actions (fine gold line icons, a lit edge on the
+ * item under the pointer).
  * ---------------------------------------------------------------------
  */
 
@@ -76,15 +80,23 @@ function place(menu, anchor, point) {
   menu.style.transformOrigin = opensUp ? 'bottom left' : 'top left';
 }
 
-export function openMenu({ anchor, label, value, items, onSelect, point, onDismiss }) {
+export function openMenu({ anchor, label, value, items, onSelect, point, onDismiss, header }) {
   if (!point && current?.anchor === anchor) { closeMenu({ refocus: true }); return; }
   closeMenu();
 
   const menu = ensureElement();
   const phone = isPhone();
   menu.classList.toggle('menu--grid', phone && items.length >= GRID_FROM);
+  menu.classList.toggle('menu--actions', Boolean(point) && value === undefined);
   menu.innerHTML = `
-    ${phone ? `<p class="menu__title">${escapeAttr(label)}</p>` : ''}
+    ${header ? `
+    <div class="menu__head">
+      <span class="menu__head-text">
+        <span class="menu__head-title">${escapeAttr(header.title)}</span>
+        ${header.meta ? `<span class="menu__head-meta">${escapeAttr(header.meta)}</span>` : ''}
+      </span>
+      ${header.amount ? `<span class="menu__head-amount">${header.amount}</span>` : ''}
+    </div>` : phone ? `<p class="menu__title">${escapeAttr(label)}</p>` : ''}
     <ul class="menu__list" role="listbox" tabindex="-1" aria-label="${escapeAttr(label)}">
       ${items.map((item, i) => {
         const selected = item.value === value;
@@ -92,8 +104,8 @@ export function openMenu({ anchor, label, value, items, onSelect, point, onDismi
           ? `<span class="menu__icon" style="--menu-color:${item.color}">${item.icon}</span>`
           : item.color ? `<span class="chip__dot" style="background:${item.color}" aria-hidden="true"></span>` : '';
         return `
-          <li class="menu__item${selected ? ' is-selected' : ''}${item.tone === 'danger' ? ' menu__item--danger' : ''}" id="menu-option-${i}" role="option" aria-selected="${selected}" data-index="${i}">
-            ${mark}<span class="menu__label">${escapeAttr(item.label)}</span>${selected ? CHECK : ''}
+          <li class="menu__item${selected ? ' is-selected' : ''}${item.tone === 'danger' ? ' menu__item--danger' : ''}${item.divided ? ' menu__item--divided' : ''}" id="menu-option-${i}" role="option" aria-selected="${selected}" data-index="${i}">
+            ${mark}<span class="menu__label">${escapeAttr(item.label)}</span>${item.hint ? `<span class="menu__hint">${escapeAttr(item.hint)}</span>` : ''}${selected ? CHECK : ''}
           </li>`;
       }).join('')}
     </ul>`;

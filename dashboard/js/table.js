@@ -27,7 +27,7 @@ import {
 import { openDatePicker } from './datepicker.js';
 import { isDiscreet } from './discreet.js';
 import { renderMonthOptions, setSearch } from './filters.js';
-import { currency, escapeAttr, formatDate, remembered } from './format.js';
+import { currency, escapeAttr, formatDate, moneyMarkup, remembered } from './format.js';
 import { scheduleRender } from './main.js';
 import { HOLIDAY_PARTS, HOLIDAY_SUB_CATEGORIES, TRIP_CATEGORY } from './trip-budgets.js';
 import { openMenu } from './menu.js';
@@ -115,6 +115,13 @@ function splitSummary(t, split = t.split) {
   return sharesOf({ ...t, split }).map(({ person, weight }) => `${person} ${currency(Math.abs(t.amount) * weight)}`).join(' · ');
 }
 
+/** A split as its shares, the card owner's first, e.g. "40 / 60". */
+function splitHint(t) {
+  const shares = sharesOf(t);
+  shares.sort((a, b) => (b.person === t.user) - (a.person === t.user));
+  return shares.map(({ weight }) => Math.round(weight * 100)).join(' / ');
+}
+
 /** Who still owes the card's owner for a split, in words, e.g. "Radhika owes Taj £51.84" (empty once settled). */
 function owedSummary(t) {
   return spendShares(t).filter(({ owes }) => owes)
@@ -142,6 +149,15 @@ function splitMark(t) {
   const label = `Split: ${splitSummary(t)}${owed ? ` · ${owed}` : t.splitSettled ? ' · paid back' : ''}`;
   return `<span class="split-mark" style="--split-ring:conic-gradient(${stops.join(', ')})" role="img" title="${escapeAttr(label)}" aria-label="${escapeAttr(label)}"></span>`;
 }
+
+/** Line icons for a row's actions: the right-click menu and the phone swipe. */
+const actionIcon = (paths, size = 15) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const ACTION_PATHS = {
+  only: '<circle cx="11" cy="11" r="6.5" stroke="currentColor"/><path d="M20 20l-4.2-4.2" stroke="currentColor"/>',
+  edit: '<path d="M4.5 19.5l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3l-10 10-4 1.5ZM13.5 7l3 3" stroke="currentColor"/>',
+  split: '<circle cx="12" cy="12" r="8" stroke="currentColor"/><path d="M12 4v16M12 12l5.7 5.7" stroke="currentColor"/>',
+  hide: '<path d="M4 4l16 16M9.9 5.3A9.6 9.6 0 0 1 12 5c5.2 0 8.5 4.6 9.3 7a11 11 0 0 1-2.6 3.9M6.4 6.9A11.6 11.6 0 0 0 2.7 12c.8 2.4 4.1 7 9.3 7a9.3 9.3 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2" stroke="currentColor"/>',
+};
 
 /** One transaction row. */
 function transactionRow(t) {
@@ -176,9 +192,9 @@ function transactionRow(t) {
           </td>
           <!-- Before the amount: the table pads its last cell, so this (hidden on larger screens) mustn't be it. -->
           <td class="tx-table__swipe">
-            <button type="button" class="tx-swipe tx-swipe--edit" data-swipe="edit" data-row="${t.id}" aria-label="Edit ${escapeAttr(t.merchant)}">Edit</button>
-            <button type="button" class="tx-swipe tx-swipe--split" data-swipe="split" data-row="${t.id}" aria-label="Split ${escapeAttr(t.merchant)}">Split</button>
-            <button type="button" class="tx-swipe tx-swipe--hide" data-swipe="hide" data-row="${t.id}" aria-label="Hide ${escapeAttr(t.merchant)}">Hide</button>
+            <button type="button" class="tx-swipe tx-swipe--edit" data-swipe="edit" data-row="${t.id}" aria-label="Edit ${escapeAttr(t.merchant)}"><span class="tx-swipe__icon">${actionIcon(ACTION_PATHS.edit, 16)}</span>Edit</button>
+            <button type="button" class="tx-swipe tx-swipe--split" data-swipe="split" data-row="${t.id}" aria-label="Split ${escapeAttr(t.merchant)}"><span class="tx-swipe__icon"><i class="tx-swipe__ring"></i></span>Split</button>
+            <button type="button" class="tx-swipe tx-swipe--hide" data-swipe="hide" data-row="${t.id}" aria-label="Hide ${escapeAttr(t.merchant)}"><span class="tx-swipe__icon">${actionIcon(ACTION_PATHS.hide, 16)}</span>Hide</button>
           </td>
           <td class="tx-table__amount">
             ${isSplit(t) ? splitMark(t) : ''}
@@ -529,12 +545,11 @@ export function initTableEditing() {
   // There, "Edit" is the only way into a row's name, date and amount (its category
   // keeps its dropdown). Shift+right-click, or a field being typed in, keeps the
   // browser's own menu.
-  const icon = (paths) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">${paths}</svg>`;
   const ROW_ACTIONS = [
-    { value: 'only', icon: icon('<circle cx="11" cy="11" r="6.5" stroke="currentColor"/><path d="M20 20l-4.2-4.2" stroke="currentColor"/>') },
-    { value: 'edit', label: 'Edit', icon: icon('<path d="M4.5 19.5l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3l-10 10-4 1.5ZM13.5 7l3 3" stroke="currentColor"/>') },
-    { value: 'split', label: 'Split', icon: icon('<circle cx="12" cy="12" r="8" stroke="currentColor"/><path d="M12 4v16M12 12l5.7 5.7" stroke="currentColor"/>') },
-    { value: 'hide', label: 'Hide', tone: 'danger', icon: icon('<path d="M4 4l16 16M9.9 5.3A9.6 9.6 0 0 1 12 5c5.2 0 8.5 4.6 9.3 7a11 11 0 0 1-2.6 3.9M6.4 6.9A11.6 11.6 0 0 0 2.7 12c.8 2.4 4.1 7 9.3 7a9.3 9.3 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2" stroke="currentColor"/>') },
+    { value: 'only', label: 'Show only this merchant', icon: actionIcon(ACTION_PATHS.only) },
+    { value: 'edit', label: 'Edit', hint: 'Name, date, amount', icon: actionIcon(ACTION_PATHS.edit) },
+    { value: 'split', label: 'Split', icon: actionIcon(ACTION_PATHS.split) },
+    { value: 'hide', label: 'Hide', tone: 'danger', divided: true, icon: actionIcon(ACTION_PATHS.hide) },
   ];
   body.addEventListener('contextmenu', (e) => {
     if (e.shiftKey || !editsFromMenu()) return;
@@ -550,12 +565,21 @@ export function initTableEditing() {
       anchor: row,
       point: { x: e.clientX, y: e.clientY },
       label: `Actions for ${tx.merchant}`,
+      // What it's for: the merchant and date, and the amount set as the page's figures are.
+      header: splitsSelection
+        ? { title: `${state.selectedTransactionIds.size} transactions selected`, meta: `Including ${tx.merchant}` }
+        : {
+          title: tx.merchant,
+          meta: [formatDate(tx.date).replace(/^0/, ''), accountById[tx.account] && `${accountById[tx.account].groupLabel} · ${accountById[tx.account].bank}`].filter(Boolean).join(' · '),
+          amount: `${tx.amount > 0 ? '+' : ''}${moneyMarkup(currency(tx.amount))}`,
+        },
       items: ROW_ACTIONS.map((action) => ({
         ...action,
-        label: action.value === 'only' ? `Show only ${tx.merchant}`
-          : action.value === 'split' && splitsSelection ? `Split selected (${state.selectedTransactionIds.size})`
+        label: action.value === 'split' && splitsSelection ? `Split selected (${state.selectedTransactionIds.size})`
           : action.value === 'split' && isSplit(tx) ? 'Change split' : action.label,
-        color: action.tone === 'danger' ? 'var(--rose)' : 'var(--text-muted)',
+        // A split row's split, e.g. "40 / 60" (the card owner's share first).
+        hint: action.value === 'split' && !splitsSelection && isSplit(tx) ? splitHint(tx) : action.hint,
+        color: action.tone === 'danger' ? 'var(--rose)' : 'var(--gold-strong)',
       })),
       onSelect: (action) => {
         if (action === 'only') setSearch(tx.merchant);
