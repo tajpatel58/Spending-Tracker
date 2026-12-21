@@ -305,6 +305,15 @@ const TABLE_FILTERS = [
     key: 'users', id: 'user-filter', all: 'All users', noun: 'users',
     items: () => spendOwners().map((owner) => ({ id: owner, label: owner, color: spendOwnerColor(owner) })),
   },
+  {
+    // Split transactions (state.js splitStatus): still owed (hatched, as the By User
+    // doughnut draws what's owed) or paid back (green). Both ticked: every split.
+    key: 'splits', id: 'split-filter', all: 'Splits', noun: 'splits', every: 'All splits',
+    items: () => [
+      { id: 'owed', label: 'Still owed', color: 'repeating-linear-gradient(-45deg, var(--rose) 0 1.5px, color-mix(in srgb, var(--rose) 22%, transparent) 1.5px 3px)' },
+      { id: 'settled', label: 'Paid back', color: 'var(--accent)' },
+    ],
+  },
 ];
 
 export function initTableFilters() {
@@ -452,7 +461,8 @@ export function syncTableFilters() {
     const selected = filter.items().filter((item) => state[filter.key].has(item.id));
     filter.panel.querySelectorAll('input[type="checkbox"]').forEach((box) => { box.checked = state[filter.key].has(box.value); });
     wrap.querySelector('.table-filter__label').textContent =
-      !selected.length ? filter.all : selected.length === 1 ? selected[0].label : `${selected.length} ${filter.noun}`;
+      !selected.length ? filter.all : selected.length === 1 ? selected[0].label
+        : filter.every && selected.length === filter.items().length ? filter.every : `${selected.length} ${filter.noun}`;
     const count = wrap.querySelector('.table-filter__count');
     count.textContent = selected.length;
     count.hidden = !selected.length;

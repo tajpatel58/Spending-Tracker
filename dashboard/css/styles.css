@@ -2569,44 +2569,87 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 .amount-input[type="number"] { -moz-appearance: textfield; }
 
 
-.hide-button {
-  height: var(--control-h);
-  border: var(--hairline) solid var(--gold);
-  padding: 0 14px;
+/* The selection bar (table.js renderSelectionBar): while rows are ticked, a
+   glass capsule floats at the foot of the screen. "4 selected" over their
+   total in Fraunces, a quiet gold "Select all 23", a hairline, then the
+   actions: Split in green led by the two people's ring (desktop, two or
+   more), Hide in rose, and a close. */
+.selection-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 20px;
+  background: var(--glass-3);
+  -webkit-backdrop-filter: var(--backdrop-float);
+  backdrop-filter: var(--backdrop-float);
+  border: var(--hairline) solid var(--tile-border);
   border-radius: var(--radius-full);
-  background: var(--glass-control);
-  box-shadow: var(--control-shine);
-  color: var(--gold);
-  cursor: pointer;
-  font-family: var(--font-body);
-  font-size: 13.5px;
+  box-shadow: var(--shadow-3);
+  transform: translateX(-50%);
+  animation: selection-in var(--motion-base) var(--ease-out) both;
+}
+.selection-bar[hidden] { display: none; }
+@keyframes selection-in { from { opacity: 0; transform: translate(-50%, 14px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .selection-bar { animation: none; }
+}
+.selection-bar__summary { display: flex; flex-direction: column; gap: 1px; min-width: 0; white-space: nowrap; }
+.selection-bar__count { font-size: 11px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); }
+.selection-bar__total {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 450;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--text);
+}
+.selection-bar__all {
+  padding: 4px 2px;
+  font: inherit;
+  font-size: 12.5px;
   font-weight: 500;
+  color: var(--gold-strong);
   white-space: nowrap;
-  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  background: none;
+  border: none;
+  border-bottom: 1px dotted color-mix(in srgb, var(--gold) 55%, transparent);
+  cursor: pointer;
 }
-
+.selection-bar__all[hidden] { display: none; }
 @media (hover: hover) {
-  .hide-button:hover {
-    background: var(--gold);
-    border-color: var(--gold);
-    color: var(--surface);
-  }
+  .selection-bar__all:hover { color: var(--text); border-bottom-style: solid; }
 }
-
-/* "Split selected": the same pill as "Hide selected", but in the green
-   (the colour of "paid back") rather than gold, led by a small ring in
-   the two people's colours like the one by a split row's amount, so it
-   reads as a different action. Desktop only (phones split a row at a
-   time, from its swipe). */
-.split-selected-button {
+.selection-bar__rule { flex: none; width: var(--hairline); height: 26px; background: var(--border); }
+.selection-bar__action {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  height: 34px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  background: var(--glass-control);
+  border: var(--hairline) solid;
+  border-radius: var(--radius-full);
+  box-shadow: var(--control-shine);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition), transform var(--transition);
 }
-.split-selected-button[hidden] { display: none; }
-.split-selected-button::before {
+.selection-bar__action[hidden] { display: none; }
+.selection-bar__action:active { transform: scale(0.97); }
+.selection-bar__action:focus-visible,
+.selection-bar__all:focus-visible,
+.selection-bar__close:focus-visible { outline: 1.5px solid var(--ring); outline-offset: 2px; }
+.selection-bar__split { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.selection-bar__split::before {
   content: '';
   flex: none;
   width: 11px;
@@ -2616,16 +2659,36 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   -webkit-mask: radial-gradient(circle, transparent 2.6px, #000 3.1px);
   mask: radial-gradient(circle, transparent 2.6px, #000 3.1px);
 }
+.selection-bar__hide { color: var(--rose); border-color: color-mix(in srgb, var(--rose) 50%, transparent); }
 @media (hover: hover) {
-  .split-selected-button:hover { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+  .selection-bar__split:hover { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+  .selection-bar__hide:hover { color: var(--surface); background: var(--rose); border-color: var(--rose); }
 }
+.selection-bar__close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: var(--text-faint);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: color var(--transition), background var(--transition);
+}
+@media (hover: hover) {
+  .selection-bar__close:hover { color: var(--text); background: var(--surface-alt); }
+}
+/* Phones: across the screen, just above the tab bar; Split is desktop only. */
 @media (max-width: 560px) {
-  .split-selected-button { display: none; }
-}
-
-.hide-button:disabled {
-  opacity: 0.6;
-  cursor: wait;
+  .selection-bar { right: 12px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 70px); left: 12px; gap: 10px; padding-left: 16px; transform: none; } /* just above the tab bar */
+  @keyframes selection-in { from { opacity: 0; transform: translateY(14px); } }
+  .selection-bar__split { display: none; }
+  .selection-bar__summary { flex: 1; }
+  .selection-bar__count { font-size: var(--fs-micro); }
+  .selection-bar__all, .selection-bar__action { font-size: var(--fs-small); }
 }
 
 .empty-state {
@@ -4165,14 +4228,27 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 .calendar__week-head { text-align: right; padding-right: 2px; }
 .calendar__week {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  text-align: right;
   padding-right: 2px;
   font-family: var(--font-num);
   font-size: 12px;
   font-weight: 500;
   color: var(--text-muted);
   border-left: 1px solid var(--border);
+}
+
+/* A week with holiday spending: its total without it, under the full total. */
+.calendar__week-excl {
+  font-family: var(--font-body);
+  font-size: 9.5px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  color: var(--gold);
 }
 
 /* Up to three dots for what a day's money went on (largest first). */
@@ -5291,7 +5367,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 @media (min-width: 561px) and (max-width: 900px) {
   .view-nav__link.is-active { padding: 0 10px; }
   /* The top bar is tight at these widths: controls give back a little padding. */
-  .topbar .multiselect__button, .hide-button { padding: 0 12px; }
+  .topbar .multiselect__button { padding: 0 12px; }
   .month-stepper__btn { width: 32px; }
   .user-menu__button { padding-right: 10px; }
   .view-nav__link.is-active span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -5374,7 +5450,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   .topbar__inner {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "brand actions" "filters filters" "hide hide";
+    grid-template-areas: "brand actions" "filters filters";
     gap: 10px;
     padding: 8px calc(16px + env(safe-area-inset-right)) 12px calc(16px + env(safe-area-inset-left));
   }
@@ -5387,7 +5463,6 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   .chat-page .topbar { top: 0; } /* the Assistant scrolls inside the page */
   .topbar__actions { grid-area: actions; gap: 2px; }
   .topbar__filters { grid-area: filters; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .topbar__controls .hide-button { grid-area: hide; }
 
   .topbar__filters .multiselect,
   .topbar__filters .month-stepper,
@@ -5563,10 +5638,10 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
      input under 16px is focused; maximum-scale=1 in the viewport meta tag
      turns that off (pinch-zoom still works), so fields can go smaller here. */
   /* Rows are spaced by margins (below), not gaps, so rows that are empty
-     on a page (no filters, "Hide selected" not shown) add no space. */
+     on a page (no filters) add no space. */
   body { font-size: var(--fs-body); }
   .topbar__inner { gap: 0 8px; padding-top: 6px; padding-bottom: 8px; }
-  .topbar__filters, .topbar__controls .hide-button { margin-top: 8px; }
+  .topbar__filters { margin-top: 8px; }
   .brand { gap: 8px; }
   .brand__svg { width: 24px; height: 24px; }
   .brand__name { font-size: 13px; } /* the wordmark: sized as artwork, not text */
@@ -5580,7 +5655,6 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   .multiselect__button { font-size: var(--fs-body); }
   .month-stepper__label { font-size: var(--fs-body); }
   .month-stepper__btn { width: 30px; }
-  .topbar__controls .hide-button { padding: 0 12px; font-size: var(--fs-body); }
 
   .container { padding-top: 16px; }
   .page-heading { margin: 0 0 20px; }
@@ -6421,8 +6495,8 @@ html.has-pull-refresh { overscroll-behavior-y: none; }
   .multiselect__option, .month-picker__year, .month-picker__month, .date-button { transition: background var(--transition); }
   .legend.is-selectable [data-index]:active, .ledger-table tbody tr:active, .menu__item:active, .account-picker__row:active,
   .multiselect__option:active, .month-picker__year:active, .month-picker__month:active:not(:disabled), .date-button:active { background: var(--surface-alt); }
-  .tile__action, .hide-button, .switch, .budget-strip, .tile-edit, .tile-link { transition: transform var(--transition), opacity var(--transition); }
-  .tile__action:active, .hide-button:active, .switch:active, .budget-strip:active, .tile-edit:active, .tile-link:active { transform: scale(0.97); }
+  .tile__action, .switch, .budget-strip, .tile-edit, .tile-link { transition: transform var(--transition), opacity var(--transition); }
+  .tile__action:active, .switch:active, .budget-strip:active, .tile-edit:active, .tile-link:active { transform: scale(0.97); }
   .category-badge { transition: opacity var(--transition); }
   .category-badge:has(.category-select:active) { opacity: 0.55; }
 }
@@ -6588,6 +6662,7 @@ html.theme-transition .view-nav__link.is-active { view-transition-name: none; }
   .user-menu__panel,
   .datepicker,
   .split-editor,
+  .selection-bar,
   .menu { border-color: transparent; }
   .tile { position: relative; }
 
@@ -6598,6 +6673,7 @@ html.theme-transition .view-nav__link.is-active { view-transition-name: none; }
   .user-menu__panel::after,
   .datepicker::after,
   .split-editor::after,
+  .selection-bar::after,
   .menu::after,
   .view-nav::after {
     content: '';

@@ -273,7 +273,8 @@ The schema is split so each writer has its own columns:
   whether the others have paid the card's owner back: `{"shares": {"Radhika": 0.6, "Taj": 0.4}, "settled": false}`.
   It changes only the per-person views, never the totals; until it's settled, the By User doughnut shows the
   owed share as a hatched slice, and "Settle up" in its header nets both ways into one transfer and marks every split owed that month as paid back.
-  On desktop, "Split selected" applies one split (as the same fractions) to every ticked row.
+  On desktop, Split in the selection bar applies one split (as the same fractions) to every ticked row,
+  and the table's Splits filter shows what's still owed or paid back.
   The pipeline never sends this column.
 
 Column lists live in one place: [`data_processing/table_schema.py`](src/spending_tracker/data_processing/table_schema.py).

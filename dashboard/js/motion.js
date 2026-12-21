@@ -345,12 +345,11 @@ export const motion = (() => {
    * down gathers the floating bar into a small pill at the top of the screen,
    * so it stops covering the cards, and scrolling up opens it again. So does
    * reaching the top, or hovering or choosing the pill. It stays open while
-   * it's in use: under the pointer, a menu open, keyboard focus inside it, or
-   * rows selected (its "Hide selected" button is the only way to act on them).
+   * it's in use: under the pointer, a menu open, or keyboard focus inside it.
+   * (Selected rows have their own bar at the foot of the screen, table.js.)
    */
   function tuckHeader(topbar) {
     const wide = window.matchMedia('(min-width: 561px)');
-    const hideButton = topbar.querySelector('#hide-selected-button');
     const activeLink = topbar.querySelector('.view-nav__link.is-active');
 
     const pill = document.createElement('button');
@@ -371,8 +370,7 @@ export const motion = (() => {
     document.fonts?.ready.then(measure);
 
     const inUse = () => topbar.matches(':hover')
-      || Boolean(topbar.querySelector('[aria-expanded="true"], :focus-visible'))
-      || (hideButton && !hideButton.hidden);
+      || Boolean(topbar.querySelector('[aria-expanded="true"], :focus-visible'));
 
     let lastY = 0;
     let travelled = 0; // how far the page has moved in the current direction
@@ -410,11 +408,6 @@ export const motion = (() => {
       if (e.pointerType === 'mouse' && performance.now() - lastScroll > 200) setTucked(false);
     });
     wide.addEventListener('change', () => { setTucked(false); measure(); });
-    // Rows selected further down the page: bring back the button that acts on them.
-    if (hideButton) {
-      new MutationObserver(() => { if (!hideButton.hidden) setTucked(false); })
-        .observe(hideButton, { attributes: true, attributeFilter: ['hidden'] });
-    }
   }
 
   // ---------- Nav hover highlight ----------

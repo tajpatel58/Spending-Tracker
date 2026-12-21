@@ -42,7 +42,6 @@ import {
   everydayDailyAverage,
   isEverydayExpense,
   isExpense,
-  isVariableExpense,
   showLoadError,
   state,
 } from './state.js';
@@ -240,7 +239,7 @@ function renderForecastSavings(month, forecast) {
 }
 
 /**
- * "Vs last month": spend so far (excl. fixed expenses) against last
+ * "Vs last month": spend so far (excl. fixed expenses and holidays) against last
  * month's by the same day of the month. "So far" ends at the last loaded day, so a part-loaded
  * month isn't compared with all of last month.
  */
@@ -260,7 +259,7 @@ function renderVsLastMonth(month) {
   }
 
   const prevCutoff = `${prev}-${pad2(Math.min(cutoffDay, daysIn(prev)))}`;
-  const spendTo = (key, last) => sumAbs(getMonthTransactions(key).filter((t) => isVariableExpense(t) && t.date <= last));
+  const spendTo = (key, last) => sumAbs(getMonthTransactions(key).filter((t) => isEverydayExpense(t) && t.date <= last));
   const current = spendTo(month, `${month}-${pad2(cutoffDay)}`);
   const previous = spendTo(prev, prevCutoff);
   const diff = current - previous;
@@ -275,7 +274,7 @@ function renderVsLastMonth(month) {
     note.textContent = `${pct}${diff < 0 ? 'less' : 'more'} than ${when}`;
     note.classList.add(diff < 0 ? 'is-positive' : 'is-negative');
   }
-  value.closest('.stat-tile').title = `${currency(current)} spent vs ${currency(previous)} ${when === MONTH_LABEL(prev).split(' ')[0] ? `in ${when}` : when}`;
+  value.closest('.stat-tile').title = `${currency(current)} spent (excl. fixed & holidays) vs ${currency(previous)} ${when === MONTH_LABEL(prev).split(' ')[0] ? `in ${when}` : when}`;
 }
 
 /** Groups a month's expenses by date: { '2026-09-14': { total, txs } }. */
@@ -378,10 +377,20 @@ function renderAll() {
 
   const cells = Array.from({ length: firstWeekday }, () => '<span class="calendar__pad" aria-hidden="true"></span>');
   let weekTotal = 0;
-  // Each row ends with that week's total (Mon–Sun, within this month).
+  let weekHoliday = 0;
+  // Each row ends with that week's total (Mon–Sun, within this month); a week with
+  // holiday spending also shows its total without it underneath.
   const endWeek = () => {
-    cells.push(`<span class="calendar__week" role="gridcell" aria-label="Week total ${currency(weekTotal)}">${weekTotal ? currencyShort(weekTotal) : '—'}</span>`);
+    const excl = weekTotal - weekHoliday;
+    const label = weekHoliday
+      ? `Week total ${currency(weekTotal)}, ${currency(excl)} excluding holidays`
+      : `Week total ${currency(weekTotal)}`;
+    cells.push(`<span class="calendar__week" role="gridcell" aria-label="${label}"${weekHoliday ? ` title="${currency(weekHoliday)} of holidays"` : ''}>`
+      + `<span>${weekTotal ? currencyShort(weekTotal) : '—'}</span>`
+      + (weekHoliday ? `<span class="calendar__week-excl" aria-hidden="true">${currencyShort(excl)} excl. hols</span>` : '')
+      + '</span>');
     weekTotal = 0;
+    weekHoliday = 0;
   };
   for (let d = 1; d <= daysInMonth; d += 1) {
     const iso = `${month}-${pad2(d)}`;
@@ -404,6 +413,7 @@ function renderAll() {
       </button>
     `);
     weekTotal += value;
+    weekHoliday += sumAbs((days[iso]?.txs || []).filter((t) => t.category === 'holiday'));
     if ((firstWeekday + d) % 7 === 0) endWeek();
   }
   if ((firstWeekday + daysInMonth) % 7) {

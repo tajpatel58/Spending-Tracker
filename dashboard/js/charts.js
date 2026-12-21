@@ -561,7 +561,7 @@ function renderOwedStrip(view) {
   const amount = transfers.length ? moneyMarkup(currency(total)) : 'Even';
   document.getElementById('user-owed-amount').innerHTML = amount;
   document.getElementById('user-owed-short').innerHTML = transfers.length ? moneyMarkup(currencyShort(total)) : 'Even'; // phones: whole pounds
-  button.title = `${working} · settle up: mark ${what} as paid back`;
+  button.title = `${working} · settle up: mark ${what} as paid back. To see them, filter the table by Splits → Still owed`;
   button.setAttribute('aria-label', `${working}. Settle up: mark ${what} as paid back`);
 }
 

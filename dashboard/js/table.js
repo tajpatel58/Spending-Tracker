@@ -288,22 +288,42 @@ export function renderTable() {
     .reduce((s, t) => s + Math.abs(t.amount), 0);
   document.getElementById('table-count-label').textContent =
     `${txs.length} transaction${txs.length === 1 ? '' : 's'} · ${currency(total)}`;
-  updateHideButton();
+  renderSelectionBar();
 }
 
-/** Shows/hides the "Split selected" and "Hide selected" buttons and puts the selection count in their labels. */
-function updateHideButton() {
-  const button = document.getElementById('hide-selected-button');
-  if (!button) return;
-  const count = state.selectedTransactionIds.size;
-  // Split is desktop-only (CSS hides it on phones), and needs two or more: one row has its own Split.
-  const split = document.getElementById('split-selected-button');
-  if (split) {
-    split.hidden = count < 2;
-    split.textContent = `Split selected (${count})`;
-  }
-  button.hidden = count === 0;
-  button.textContent = count ? `Hide selected (${count})` : 'Hide selected';
+/** The ticked transactions, wherever they're filed (a sync or a date change can move them). */
+function selectedTransactions() {
+  const ids = state.selectedTransactionIds;
+  return ids.size ? Object.values(TRANSACTIONS).flat().filter((t) => ids.has(t.id)) : [];
+}
+
+/**
+ * The selection bar at the foot of the screen, while rows are ticked:
+ * "4 selected" over what they come to, "Select all 23" while some of the
+ * rows on show aren't ticked, then Split (desktop) and Hide.
+ */
+function renderSelectionBar() {
+  const bar = document.getElementById('selection-bar');
+  if (!bar) return;
+  const txs = selectedTransactions();
+  const count = txs.length;
+  if (!count) { bar.hidden = true; return; }
+  const sum = txs.reduce((total, t) => total + t.amount, 0);
+  const visible = getFilteredTransactions();
+  const unticked = visible.filter((t) => !state.selectedTransactionIds.has(t.id)).length;
+  document.getElementById('selection-count').textContent = `${count} selected`;
+  document.getElementById('selection-total').innerHTML = `${sum > 0 ? '+' : ''}${moneyMarkup(currency(sum))}`;
+  const all = document.getElementById('selection-all');
+  all.hidden = !unticked;
+  all.textContent = `Select all ${visible.length}`;
+  bar.hidden = false;
+}
+
+/** Unticks every row. */
+function clearSelection() {
+  if (!state.selectedTransactionIds.size) return;
+  state.selectedTransactionIds.clear();
+  scheduleRender('table');
 }
 
 /**
@@ -381,7 +401,7 @@ export function initTableEditing() {
    * chart, savings by person, the user filter); the amount and every
    * total stay as they are.
    */
-  const splitTransactions = (ids) => {
+  const splitTransactions = (ids, fromSelection = ids.length > 1) => {
     const chosen = new Set(ids);
     const txs = Object.values(TRANSACTIONS).flat().filter((t) => chosen.has(t.id));
     if (!txs.length) return;
@@ -406,7 +426,7 @@ export function initTableEditing() {
           : `Split ${what} · ${many ? splitPercents(next) : splitSummary(txs[0], next)}${nextSettled ? ' · paid back' : ''}`;
         editWithUndo({
           // Split selected: the rows are done with, so they're unticked (as Hide selected does).
-          apply: () => { if (many) ids.forEach((id) => state.selectedTransactionIds.delete(id)); setSplits(after); },
+          apply: () => { if (fromSelection) ids.forEach((id) => state.selectedTransactionIds.delete(id)); setSplits(after); },
           revert: () => setSplits(before),
           save: () => saveSplits(after, before),
           unsave: () => saveSplits(before, after),
@@ -487,7 +507,7 @@ export function initTableEditing() {
       else state.selectedTransactionIds.delete(txId);
       target.closest('tr').classList.toggle('is-selected', target.checked);
       document.querySelector('.tx-table').classList.toggle('has-selection', state.selectedTransactionIds.size > 0);
-      updateHideButton();
+      renderSelectionBar();
       return;
     }
 
@@ -600,14 +620,27 @@ export function initTableEditing() {
     e.target.blur();
   });
 
-  document.getElementById('split-selected-button').addEventListener('click', () => {
+  // The selection bar (renderSelectionBar).
+  document.getElementById('selection-split').addEventListener('click', () => {
     const selectedIds = [...state.selectedTransactionIds];
-    if (selectedIds.length) splitTransactions(selectedIds);
+    if (selectedIds.length) splitTransactions(selectedIds, true);
   });
-  document.getElementById('hide-selected-button').addEventListener('click', () => {
+  document.getElementById('selection-hide').addEventListener('click', () => {
     const selectedIds = [...state.selectedTransactionIds];
     if (selectedIds.length) hideWithUndo(selectedIds);
   });
+  document.getElementById('selection-all').addEventListener('click', () => {
+    getFilteredTransactions().forEach((t) => state.selectedTransactionIds.add(t.id));
+    scheduleRender('table');
+  });
+  document.getElementById('selection-clear').addEventListener('click', clearSelection);
+  // Esc unticks everything, unless it's closing something else first (a menu, the split editor, a field).
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !state.selectedTransactionIds.size) return;
+    if (document.querySelector('.menu:not([hidden]), .split-editor:not([hidden]), .multiselect__panel:not([hidden]), .datepicker:not([hidden])')) return;
+    if (e.target.closest('input, textarea, select')) return;
+    clearSelection();
+  }, { capture: true }); // first, so a menu or panel that Esc closes is still seen open
 }
 
 /**

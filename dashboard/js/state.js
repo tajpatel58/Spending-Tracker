@@ -38,6 +38,7 @@ export const state = {
   month: openingMonth(), // Overview falls back to the most recent month if this one has no transactions
   categories: new Set(), // table category filter; empty = every category
   users: new Set(),      // table user filter (see spendOwner); empty = everyone
+  splits: new Set(),     // table split filter: 'owed' and/or 'settled' (splitStatus); empty = every transaction
   activeAccounts: new Set(), // populated after accounts.csv loads
   selectedTransactionIds: new Set(),
   search: openingSearch.trim().toLowerCase(),
@@ -99,6 +100,17 @@ export function sharesOf(t, everyone = people()) {
   const owner = t.user || 'Unknown';
   if (isJointOwner(owner)) return everyone.map((person) => ({ person, weight: 1 / everyone.length }));
   return everyone.includes(owner) ? [{ person: owner, weight: 1 }] : [];
+}
+
+/**
+ * Where a transaction stands for the table's Split filter: 'owed' while
+ * someone still owes the card's owner for it, 'settled' once paid back
+ * (or when nothing was owed, e.g. the joint account paid), null if it
+ * isn't split.
+ */
+export function splitStatus(t) {
+  if (!isSplit(t)) return null;
+  return spendShares(t).some(({ owes }) => owes) ? 'owed' : 'settled';
 }
 
 /**
@@ -324,5 +336,6 @@ export function getFilteredTransactions() {
   return getMonthTransactions(state.month)
     .filter((t) => !state.categories.size || state.categories.has(t.category))
     .filter((t) => !state.users.size || spendShares(t).some(({ owner }) => state.users.has(owner)))
+    .filter((t) => !state.splits.size || state.splits.has(splitStatus(t)))
     .filter((t) => !state.search || t.merchant.toLowerCase().includes(state.search));
 }
