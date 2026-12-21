@@ -58,6 +58,27 @@ function normalizeCategory(value, categories = CATEGORIES) {
 }
 
 /**
+ * A stored split, as { split, settled }:
+ *   split   — { person: fraction }, or null when there's none or it isn't
+ *             usable: every fraction a number from 0 to 1, together coming
+ *             to 1 (to within rounding)
+ *   settled — true once whoever owes the account's owner has paid them back
+ * Stored as { "shares": { ... }, "settled": false }; a bare { person: fraction }
+ * (how the first splits were saved) is read as not yet settled.
+ */
+function normalizeSplit(value) {
+  const none = { split: null, settled: false };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return none;
+  const shares = value.shares && typeof value.shares === 'object' ? value.shares : value;
+  const entries = Object.entries(shares).map(([person, share]) => [person, Number(share)]);
+  if (!entries.length || entries.some(([, share]) => !Number.isFinite(share) || share < 0 || share > 1)) return none;
+  const total = entries.reduce((sum, [, share]) => sum + share, 0);
+  if (Math.abs(total - 1) >= 0.001) return none;
+  // Keys in a set order, so the same split always compares equal (data.js sameValue).
+  return { split: Object.fromEntries(entries.sort(([a], [b]) => a.localeCompare(b))), settled: value.settled === true };
+}
+
+/**
  * Calendar events can also have the event-only categories (e.g. 'friends/family').
  * Built on use, not at load: data.js imports this module, so its lists aren't ready yet.
  */
@@ -69,7 +90,9 @@ const eventCategories = () => [...CATEGORIES, ...EVENT_ONLY_CATEGORIES];
  * flag) stored in the transactions_metadata table.
  *
  * @returns {Promise<Array<Object>>} transactions shaped for the
- *   dashboard: { id, date, merchant, category, subCategory, amount, account, user, hidden }
+ *   dashboard: { id, date, merchant, category, subCategory, split, splitSettled, amount, account, user, hidden }
+ *   (split: who the spend belongs to, as fractions keyed by person, e.g. { Taj: 0.4, Radhika: 0.6 }, or null;
+ *   splitSettled: true once the others' shares have been paid back to the account's owner)
  *   (subCategory: a Holiday transaction's sub-category, e.g. 'flights' — see trips.js)
  */
 export async function fetchTransactions() {
@@ -83,7 +106,7 @@ export async function fetchTransactions() {
 
     fetchAllRows((options) => supabaseClient
       .from('transactions_metadata')
-      .select('event_id, llm_merchant, llm_category, manual_merchant, manual_category, manual_sub_category, manual_amount, manual_date, hidden', options)
+      .select('event_id, llm_merchant, llm_category, manual_merchant, manual_category, manual_sub_category, manual_amount, manual_date, manual_split, hidden', options)
       .order('event_id', { ascending: true })),
   ]);
 
@@ -104,6 +127,7 @@ export async function fetchTransactions() {
   const transactions = transactionsResult.data
     .map((transaction) => {
       const metadata = metadataByEventId.get(transaction.event_id) || {};
+      const { split, settled: splitSettled } = normalizeSplit(metadata.manual_split);
 
       const merchant = metadata.manual_merchant ?? metadata.llm_merchant ?? transaction.merchant;
       const category = normalizeCategory(metadata.manual_category) ?? normalizeCategory(metadata.llm_category) ?? 'other';
@@ -118,6 +142,8 @@ export async function fetchTransactions() {
         merchant,
         category,
         subCategory: metadata.manual_sub_category ?? null,
+        split,
+        splitSettled,
         amount: Number(amount),
         account: String(transaction.account_id),
         user: transaction.user,

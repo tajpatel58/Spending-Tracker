@@ -141,8 +141,9 @@ function applyDataBundle(bundle) {
  * moved there (in localStorage) is read once, moved across and removed.
  */
 async function readDataCache(email) {
-  // Version 3 added each event's startTime and subCategory: an older copy is skipped and fetched afresh.
-  const valid = (cached) => (cached && cached.user === email && cached.version === 3 ? cached : null);
+  // Version 3 added each event's startTime and subCategory, version 4 each transaction's split and
+  // version 5 whether it's settled: an older copy is skipped and fetched afresh.
+  const valid = (cached) => (cached && cached.user === email && cached.version === 5 ? cached : null);
   let stored = null;
   try { stored = await localCache.get(LEDGER_DATA_CACHE_KEY); } catch { /* IndexedDB unavailable */ }
   if (stored) return valid(stored);
@@ -157,7 +158,7 @@ async function readDataCache(email) {
 async function writeDataCache() {
   saveDataCache.timer = null;
   if (!dataStatus.user || localDataCleared) return;
-  const copy = { version: 3, user: dataStatus.user, syncedAt: dataStatus.syncedAt, ...currentDataBundle() };
+  const copy = { version: 5, user: dataStatus.user, syncedAt: dataStatus.syncedAt, ...currentDataBundle() };
   try {
     await localCache.set(LEDGER_DATA_CACHE_KEY, copy);
   } catch {
@@ -199,7 +200,14 @@ async function fetchDataBundle() {
   return { accountRows, transactions, events };
 }
 
-/** True when two lists of flat records (every value a string, number, boolean or null) hold the same values in the same order. */
+/**
+ * True when two field values match. Nearly all are strings, numbers,
+ * booleans or null; a transaction's split is a small object, compared by its contents.
+ */
+const sameValue = (x, y) => Object.is(x, y)
+  || (x !== null && y !== null && typeof x === 'object' && typeof y === 'object' && JSON.stringify(x) === JSON.stringify(y));
+
+/** True when two lists of records (see sameValue) hold the same values in the same order. */
 function sameRows(a, b) {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
@@ -207,7 +215,7 @@ function sameRows(a, b) {
     const y = b[i];
     const keys = Object.keys(x);
     if (keys.length !== Object.keys(y).length) return false;
-    for (const key of keys) if (!Object.is(x[key], y[key])) return false;
+    for (const key of keys) if (!sameValue(x[key], y[key])) return false;
   }
   return true;
 }

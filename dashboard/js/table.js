@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------------
  * Renders the transactions table and handles in-place editing: changing
  * a category, renaming a merchant, correcting an amount, moving the date
- * (via the pop-over calendar in datepicker.js), or hiding transactions. Edits update the UI immediately, then get saved through
+ * (via the pop-over calendar in datepicker.js), splitting it between
+ * people (split-editor.js), or hiding transactions. Edits update the UI immediately, then get saved through
  * transactions-api.js; a toast confirms each one with Undo (toast.js),
  * and if the save fails the edit is rolled back.
  *
@@ -32,7 +33,8 @@ import { HOLIDAY_PARTS, HOLIDAY_SUB_CATEGORIES, TRIP_CATEGORY } from './trip-bud
 import { openMenu } from './menu.js';
 import { closeOpenRow, initRowSwipe } from './row-swipe.js';
 import { isPhone } from './sheet.js';
-import { accountById, catById, getFilteredTransactions, isExpense, state } from './state.js';
+import { accountById, catById, getFilteredTransactions, isExpense, isSplit, people, sharesOf, spendOwnerColor, spendShares, state } from './state.js';
+import { openSplitEditor } from './split-editor.js';
 import { showToast } from './toast.js';
 import {
   hideTransactions,
@@ -41,6 +43,7 @@ import {
   updateTransactionCategory,
   updateTransactionDate,
   updateTransactionMerchant,
+  updateTransactionSplit,
 } from './transactions-api.js';
 
 /** Sorts transactions according to `state.sort`. */
@@ -107,6 +110,39 @@ let editingRowId = null;
  */
 const editsFromMenu = () => !isPhone() && window.matchMedia('(hover: hover)').matches;
 
+/** Each person's part of a split transaction in words, e.g. "Taj £40.00 · Radhika £60.00". */
+function splitSummary(t, split = t.split) {
+  return sharesOf({ ...t, split }).map(({ person, weight }) => `${person} ${currency(Math.abs(t.amount) * weight)}`).join(' · ');
+}
+
+/** Who still owes the card's owner for a split, in words, e.g. "Radhika owes Taj £51.84" (empty once settled). */
+function owedSummary(t) {
+  return spendShares(t).filter(({ owes }) => owes)
+    .map(({ owner, weight, owes }) => `${owner} owes ${owes} ${currency(Math.abs(t.amount) * weight)}`).join(' · ');
+}
+
+/**
+ * The small ring by a split row's amount: each person's share in their
+ * colour, the account owner's first, from twelve o'clock. A share still
+ * owed to the owner is a paler tint of its colour (the By User doughnut
+ * hatches it), and turns solid once the split is marked paid back.
+ */
+function splitMark(t) {
+  const shares = sharesOf(t);
+  shares.sort((a, b) => (b.person === t.user) - (a.person === t.user));
+  const owing = new Set(spendShares(t).filter(({ owes }) => owes).map(({ owner }) => owner));
+  let at = 0;
+  const stops = shares.map(({ person, weight }) => {
+    const from = at;
+    at += weight * 100;
+    const color = owing.has(person) ? `color-mix(in srgb, ${spendOwnerColor(person)} 42%, transparent)` : spendOwnerColor(person);
+    return `${color} ${from}% ${at}%`;
+  });
+  const owed = owedSummary(t);
+  const label = `Split: ${splitSummary(t)}${owed ? ` · ${owed}` : t.splitSettled ? ' · paid back' : ''}`;
+  return `<span class="split-mark" style="--split-ring:conic-gradient(${stops.join(', ')})" role="img" title="${escapeAttr(label)}" aria-label="${escapeAttr(label)}"></span>`;
+}
+
 /** One transaction row. */
 function transactionRow(t) {
   // Where editing starts from the right-click menu, a row's fields stay out of the Tab order until then.
@@ -141,9 +177,11 @@ function transactionRow(t) {
           <!-- Before the amount: the table pads its last cell, so this (hidden on larger screens) mustn't be it. -->
           <td class="tx-table__swipe">
             <button type="button" class="tx-swipe tx-swipe--edit" data-swipe="edit" data-row="${t.id}" aria-label="Edit ${escapeAttr(t.merchant)}">Edit</button>
+            <button type="button" class="tx-swipe tx-swipe--split" data-swipe="split" data-row="${t.id}" aria-label="Split ${escapeAttr(t.merchant)}">Split</button>
             <button type="button" class="tx-swipe tx-swipe--hide" data-swipe="hide" data-row="${t.id}" aria-label="Hide ${escapeAttr(t.merchant)}">Hide</button>
           </td>
           <td class="tx-table__amount">
+            ${isSplit(t) ? splitMark(t) : ''}
             <!-- The typeset amount ("−£60.72"); the number field sits over it
                  and only shows while it's being edited (not at all in discreet mode). -->
             <span class="amount-edit${t.amount > 0 ? ' is-credit' : ''}">
@@ -237,11 +275,17 @@ export function renderTable() {
   updateHideButton();
 }
 
-/** Shows/hides the "Hide selected" button and updates its label with the selection count. */
+/** Shows/hides the "Split selected" and "Hide selected" buttons and puts the selection count in their labels. */
 function updateHideButton() {
   const button = document.getElementById('hide-selected-button');
   if (!button) return;
   const count = state.selectedTransactionIds.size;
+  // Split is desktop-only (CSS hides it on phones), and needs two or more: one row has its own Split.
+  const split = document.getElementById('split-selected-button');
+  if (split) {
+    split.hidden = count < 2;
+    split.textContent = `Split selected (${count})`;
+  }
   button.hidden = count === 0;
   button.textContent = count ? `Hide selected (${count})` : 'Hide selected';
 }
@@ -288,6 +332,7 @@ export function initTableEditing() {
     const row = action.closest('tr');
     closeOpenRow();
     if (action.dataset.swipe === 'hide') { hideWithUndo([action.dataset.row]); return; }
+    if (action.dataset.swipe === 'split') { splitTransaction(action.dataset.row); return; }
     startEditing(row, action.dataset.row);
   });
   body.addEventListener('keydown', (e) => {
@@ -312,6 +357,51 @@ export function initTableEditing() {
   // A click anywhere ends a press; one outside the row (which also closes its date picker) ends the edit.
   document.addEventListener('click', () => { pressingRow = false; leaveEditing(); });
   document.addEventListener('pointercancel', () => { pressingRow = false; });
+
+  /**
+   * Opens the split editor for one row, or several (desktop's "Split
+   * selected"), and saves what's picked to each (one edit, one Undo). A
+   * split only changes who the spend counts to (the Spending by user
+   * chart, savings by person, the user filter); the amount and every
+   * total stay as they are.
+   */
+  const splitTransactions = (ids) => {
+    const chosen = new Set(ids);
+    const txs = Object.values(TRANSACTIONS).flat().filter((t) => chosen.has(t.id));
+    if (!txs.length) return;
+    const everyone = people();
+    const many = txs.length > 1;
+    const opened = openSplitEditor({
+      transactions: txs,
+      everyone,
+      onSave: (next, nextSettled) => {
+        // "Paid back" only means something on someone's own card (not the joint account's).
+        const target = (t) => ({ split: next, settled: Boolean(next) && nextSettled && everyone.includes(t.user) });
+        const same = (t) => { const { split, settled } = target(t); return JSON.stringify([t.split ?? null, t.splitSettled === true]) === JSON.stringify([split, settled]); };
+        const changed = txs.filter((t) => !same(t));
+        if (!changed.length) return;
+        const before = changed.map((t) => ({ t, split: t.split ?? null, settled: t.splitSettled === true }));
+        const after = changed.map((t) => ({ t, ...target(t) }));
+        // Only "Paid back" changed: the toast says that, rather than repeating the split.
+        const onlySettled = before.every(({ split }) => JSON.stringify(next) === JSON.stringify(split));
+        const what = many ? `${changed.length} ${changed.length === 1 ? 'transaction' : 'transactions'}` : txs[0].merchant;
+        const message = !next ? `${what} ${many ? 'are' : 'is'} no longer split`
+          : onlySettled ? (nextSettled ? `${what} marked as paid back` : `${what} ${many ? 'are' : 'is'} owed again`)
+          : `Split ${what} · ${many ? splitPercents(next) : splitSummary(txs[0], next)}${nextSettled ? ' · paid back' : ''}`;
+        editWithUndo({
+          // Split selected: the rows are done with, so they're unticked (as Hide selected does).
+          apply: () => { if (many) ids.forEach((id) => state.selectedTransactionIds.delete(id)); setSplits(after); },
+          revert: () => setSplits(before),
+          save: () => saveSplits(after, before),
+          unsave: () => saveSplits(before, after),
+          message,
+          failMessage: many ? "Couldn't save those splits" : "Couldn't save that split",
+        });
+      },
+    });
+    if (!opened) showToast({ message: 'There’s no one else to split with', tone: 'info', duration: 2500 });
+  };
+  const splitTransaction = (txId) => splitTransactions([txId]);
 
   /**
    * Moves a transaction to another category (with Undo). Moving it to
@@ -443,6 +533,7 @@ export function initTableEditing() {
   const ROW_ACTIONS = [
     { value: 'only', icon: icon('<circle cx="11" cy="11" r="6.5" stroke="currentColor"/><path d="M20 20l-4.2-4.2" stroke="currentColor"/>') },
     { value: 'edit', label: 'Edit', icon: icon('<path d="M4.5 19.5l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3l-10 10-4 1.5ZM13.5 7l3 3" stroke="currentColor"/>') },
+    { value: 'split', label: 'Split', icon: icon('<circle cx="12" cy="12" r="8" stroke="currentColor"/><path d="M12 4v16M12 12l5.7 5.7" stroke="currentColor"/>') },
     { value: 'hide', label: 'Hide', tone: 'danger', icon: icon('<path d="M4 4l16 16M9.9 5.3A9.6 9.6 0 0 1 12 5c5.2 0 8.5 4.6 9.3 7a11 11 0 0 1-2.6 3.9M6.4 6.9A11.6 11.6 0 0 0 2.7 12c.8 2.4 4.1 7 9.3 7a9.3 9.3 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2" stroke="currentColor"/>') },
   ];
   body.addEventListener('contextmenu', (e) => {
@@ -453,18 +544,23 @@ export function initTableEditing() {
     const tx = txId && (TRANSACTIONS[state.month] || []).find((t) => t.id === txId);
     if (!tx) return;
     e.preventDefault();
+    // Right-clicking one of several ticked rows: Split applies to all of them.
+    const splitsSelection = state.selectedTransactionIds.size > 1 && state.selectedTransactionIds.has(txId);
     openMenu({
       anchor: row,
       point: { x: e.clientX, y: e.clientY },
       label: `Actions for ${tx.merchant}`,
       items: ROW_ACTIONS.map((action) => ({
         ...action,
-        label: action.value === 'only' ? `Show only ${tx.merchant}` : action.label,
+        label: action.value === 'only' ? `Show only ${tx.merchant}`
+          : action.value === 'split' && splitsSelection ? `Split selected (${state.selectedTransactionIds.size})`
+          : action.value === 'split' && isSplit(tx) ? 'Change split' : action.label,
         color: action.tone === 'danger' ? 'var(--rose)' : 'var(--text-muted)',
       })),
       onSelect: (action) => {
         if (action === 'only') setSearch(tx.merchant);
         else if (action === 'hide') hideWithUndo([txId]);
+        else if (action === 'split') splitTransactions(splitsSelection ? [...state.selectedTransactionIds] : [txId]);
         else if (action === 'edit') {
           // The table may have been redrawn since the menu opened: find the row again.
           const current = body.querySelector(`.hide-checkbox[data-tx-id="${CSS.escape(txId)}"]`)?.closest('tr');
@@ -480,6 +576,10 @@ export function initTableEditing() {
     e.target.blur();
   });
 
+  document.getElementById('split-selected-button').addEventListener('click', () => {
+    const selectedIds = [...state.selectedTransactionIds];
+    if (selectedIds.length) splitTransactions(selectedIds);
+  });
   document.getElementById('hide-selected-button').addEventListener('click', () => {
     const selectedIds = [...state.selectedTransactionIds];
     if (selectedIds.length) hideWithUndo(selectedIds);
@@ -546,6 +646,54 @@ function editWithUndo({ apply, revert, save, unsave, message, failMessage = "Cou
     console.error('Could not save the change:', error);
     revert();
     showToast({ message: `${failMessage} — it's been reverted`, tone: 'error' });
+  });
+}
+
+/** Puts splits on transactions on screen: [{ t, split, settled }]. */
+function setSplits(entries) {
+  entries.forEach(({ t, split, settled }) => { t.split = split; t.splitSettled = settled; });
+  scheduleRender('user', 'table');
+}
+
+/**
+ * Saves splits ([{ t, split, settled }]) all or nothing: if any fails,
+ * the ones that did save go back to `fallback` (same order) and it throws.
+ */
+async function saveSplits(entries, fallback) {
+  const results = await Promise.allSettled(entries.map(({ t, split, settled }) => updateTransactionSplit(t.id, split, settled)));
+  const failed = results.find((r) => r.status === 'rejected');
+  if (!failed) return;
+  await Promise.allSettled(fallback.filter((_, i) => results[i].status === 'fulfilled')
+    .map(({ t, split, settled }) => updateTransactionSplit(t.id, split, settled)));
+  throw failed.reason;
+}
+
+/** A split as percentages, e.g. "Radhika 60% · Taj 40%". */
+function splitPercents(split) {
+  return Object.entries(split).filter(([, w]) => w > 0).map(([person, w]) => `${person} ${Math.round(w * 1000) / 10}%`).join(' · ');
+}
+
+/**
+ * Marks every given split transaction as paid back, both ways, in one
+ * edit with one Undo ("Settle up" in the By User header); `transfers` are
+ * the netted payments that square them ([{ from, to, amount }], none when
+ * even), for the toast. All or nothing (saveSplits).
+ */
+export function settleAllOwed(transactions, transfers = []) {
+  const txs = transactions.filter((t) => t.split && !t.splitSettled);
+  if (!txs.length) return;
+  const before = txs.map((t) => ({ t, split: t.split, settled: false }));
+  const after = txs.map((t) => ({ t, split: t.split, settled: true }));
+  const n = txs.length;
+  editWithUndo({
+    apply: () => setSplits(after),
+    revert: () => setSplits(before),
+    save: () => saveSplits(after, before),
+    unsave: () => saveSplits(before, after),
+    message: transfers.length
+      ? `Settled up · ${transfers.map(({ from, to, amount }) => `${from} paid ${to} ${currency(amount)}`).join(' · ')}`
+      : `Settled up · ${n} split ${n === 1 ? 'transaction' : 'transactions'}, all even`,
+    failMessage: "Couldn't settle those splits",
   });
 }
 

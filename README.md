@@ -243,6 +243,7 @@ erDiagram
         text manual_sub_category "dashboard-owned"
         numeric manual_amount "dashboard-owned"
         date manual_date "dashboard-owned"
+        jsonb manual_split "dashboard-owned"
         bool hidden "dashboard-owned"
     }
     accounts {
@@ -268,6 +269,12 @@ The schema is split so each writer has its own columns:
 - **`transactions_metadata`** holds interpretation. The `llm_*` columns belong to the pipeline; the `manual_*`
   columns and `hidden` belong to the dashboard. The dashboard shows `manual_* ?? llm_* ?? raw`, and the
   pipeline's upsert excludes the manual columns, so neither side can overwrite the other.
+  `manual_split` records who a transaction's spend belongs to, as fractions keyed by person that add up to 1, and
+  whether the others have paid the card's owner back: `{"shares": {"Radhika": 0.6, "Taj": 0.4}, "settled": false}`.
+  It changes only the per-person views, never the totals; until it's settled, the By User doughnut shows the
+  owed share as a hatched slice, and "Settle up" in its header nets both ways into one transfer and marks every split owed that month as paid back.
+  On desktop, "Split selected" applies one split (as the same fractions) to every ticked row.
+  The pipeline never sends this column.
 
 Column lists live in one place: [`data_processing/table_schema.py`](src/spending_tracker/data_processing/table_schema.py).
 
@@ -535,6 +542,14 @@ create policy "Household can update trips" on public.trips for update to authent
   with check (exists (select 1 from public.users u where u.email = auth.jwt() ->> 'email'));
 create policy "Household can delete trips" on public.trips for delete to authenticated
   using (exists (select 1 from public.users u where u.email = auth.jwt() ->> 'email'));
+```
+
+**Split transactions** (who a transaction's spend belongs to; covered by the existing metadata update policy):
+
+```sql
+alter table public.transactions_metadata
+  add column manual_split jsonb
+  check (manual_split is null or jsonb_typeof(manual_split) = 'object');
 ```
 
 **Monthly budgets** (`month` text unique, e.g. `'2026-10'`; `budgets` jsonb):

@@ -11,7 +11,7 @@
 import { motion } from './motion.js';
 import { isPhone } from './sheet.js';
 
-const ACTIONS_WIDTH = 144;  // px: the two buttons together (see .tx-table__swipe)
+const ACTIONS_WIDTH = 216;  // px: the three buttons together (see .tx-table__swipe)
 const LOCK_AT = 10;         // px of movement before deciding: sideways swipe, or a scroll
 const FLICK_SPEED = 0.4;    // px/ms: fast enough to open or close whatever the distance
 const STRETCH = 0.25;       // how far the row follows the finger past fully open

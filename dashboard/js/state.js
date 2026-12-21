@@ -79,15 +79,48 @@ export function people() {
   return spendOwners().filter((owner) => owner !== FIXED_EXPENSES_LABEL && owner !== 'Unknown' && !isJointOwner(owner));
 }
 
+/** True when a transaction's spend has been split between people (see split-editor.js). */
+export const isSplit = (t) => Boolean(t.split && Object.keys(t.split).length > 1);
+
 /**
- * Who a transaction's money belongs to: its account's owner, or, for the
+ * Who a transaction's money belongs to, and how much of it each:
+ * [{ person, weight }], the weights adding up to 1. A split transaction
+ * goes by its split; otherwise it's its account's owner, or, for the
  * joint account, every person, shared evenly. (Fixed expenses count to
  * whoever's account paid them, like everything else.)
  */
 export function sharesOf(t, everyone = people()) {
+  if (isSplit(t)) {
+    const shares = Object.entries(t.split)
+      .filter(([person, weight]) => weight > 0 && everyone.includes(person))
+      .map(([person, weight]) => ({ person, weight }));
+    if (shares.length) return shares;
+  }
   const owner = t.user || 'Unknown';
-  if (isJointOwner(owner)) return everyone;
-  return everyone.includes(owner) ? [owner] : [];
+  if (isJointOwner(owner)) return everyone.map((person) => ({ person, weight: 1 / everyone.length }));
+  return everyone.includes(owner) ? [{ person: owner, weight: 1 }] : [];
+}
+
+/**
+ * Whose spend a transaction counts as in the Spending by user chart and
+ * the table's user filter, and how much of it each: [{ owner, weight, owes }].
+ * Fixed expenses stay together as their own owner; a split transaction
+ * goes by its split; anything else is its account's owner.
+ *
+ * `owes` names who a share is still owed to: the person whose card paid,
+ * until the split is marked settled. It's null for the payer's own share,
+ * once settled, and when the joint account paid (that money is already shared).
+ */
+export function spendShares(t) {
+  if (t.category !== 'fixed_expense' && isSplit(t)) {
+    const payer = t.user || 'Unknown';
+    const owing = !t.splitSettled && !isJointOwner(payer);
+    const shares = Object.entries(t.split)
+      .filter(([, weight]) => weight > 0)
+      .map(([owner, weight]) => ({ owner, weight, owes: owing && owner !== payer ? payer : null }));
+    if (shares.length) return shares;
+  }
+  return [{ owner: spendOwner(t), weight: 1, owes: null }];
 }
 
 /** A spend owner's colour as a CSS var() — fixed by name, so it never changes month to month. */
@@ -290,6 +323,6 @@ export function monthTotal(month) {
 export function getFilteredTransactions() {
   return getMonthTransactions(state.month)
     .filter((t) => !state.categories.size || state.categories.has(t.category))
-    .filter((t) => !state.users.size || state.users.has(spendOwner(t)))
+    .filter((t) => !state.users.size || spendShares(t).some(({ owner }) => state.users.has(owner)))
     .filter((t) => !state.search || t.merchant.toLowerCase().includes(state.search));
 }

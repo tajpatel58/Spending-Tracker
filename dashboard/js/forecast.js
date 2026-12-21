@@ -202,8 +202,7 @@ export function applyMood(month) {
 function salaryPaid(month, everyone) {
   const paid = Object.fromEntries(everyone.map((person) => [person, 0]));
   getMonthTransactions(month).filter((t) => t.category === 'salary').forEach((t) => {
-    const shares = sharesOf(t, everyone);
-    shares.forEach((person) => { paid[person] += t.amount / shares.length; });
+    sharesOf(t, everyone).forEach(({ person, weight }) => { paid[person] += t.amount * weight; });
   });
   return paid;
 }
@@ -237,7 +236,7 @@ export function expectedSalaries(month) {
  * Each person's income, spending and savings for a month (biggest saver
  * first). A transaction on someone's own account counts to them, fixed
  * expenses included; anything on the joint account is split evenly
- * between them (sharesOf). Income and spending are as the Total saved
+ * between them, and a split transaction as it was split (sharesOf). Income and spending are as the Total saved
  * tile counts them (salary + interest in, including a salary still
  * expected; every expense out), so the savings add up to that tile.
  *   [{ person: 'Taj', income: 5200, expected: 5200, spent: 2900, saved: 2300 }, ...]
@@ -249,9 +248,8 @@ export function savingsByPerson(month) {
   getMonthTransactions(month).forEach((t) => {
     const income = t.category === 'salary' || t.category === 'interest';
     if (!income && !isExpense(t)) return;
-    const shares = sharesOf(t, everyone);
     const amount = income ? t.amount : Math.abs(t.amount);
-    shares.forEach((person) => { totals[person][income ? 'income' : 'spent'] += amount / shares.length; });
+    sharesOf(t, everyone).forEach(({ person, weight }) => { totals[person][income ? 'income' : 'spent'] += amount * weight; });
   });
   return everyone
     .map((person) => ({ person, ...totals[person], saved: totals[person].income - totals[person].spent }))

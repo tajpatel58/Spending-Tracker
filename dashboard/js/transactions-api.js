@@ -2,7 +2,7 @@
  * transactions-api.js
  * ---------------------------------------------------------------------
  * Writes edits made in the dashboard (category, Holiday sub-category,
- * merchant name, amount, date, hide) back to Supabase. Each function updates the transactions_metadata
+ * merchant name, amount, date, split, hide) back to Supabase. Each function updates the transactions_metadata
  * row for one transaction and throws on failure, so the caller can undo
  * its optimistic UI update (see table.js).
  * ---------------------------------------------------------------------
@@ -72,6 +72,23 @@ export async function updateTransactionDate(transactionId, date) {
   const { data, error } = await supabaseClient
     .from('transactions_metadata')
     .update({ manual_date: date })
+    .eq('event_id', transactionId)
+    .select('event_id');
+
+  if (error) throw error;
+  if (!data?.length) throw new Error(`No metadata row found for transaction ${transactionId}`);
+}
+
+/**
+ * Sets who a transaction's spend belongs to: fractions keyed by person
+ * that add up to 1, e.g. { Taj: 0.4, Radhika: 0.6 }, and whether the
+ * others have paid the account's owner back (`settled`). Passing null
+ * clears the split, so it's all the account owner's again.
+ */
+export async function updateTransactionSplit(transactionId, split, settled = false) {
+  const { data, error } = await supabaseClient
+    .from('transactions_metadata')
+    .update({ manual_split: split ? { shares: split, settled } : null })
     .eq('event_id', transactionId)
     .select('event_id');
 

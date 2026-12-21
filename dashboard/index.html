@@ -168,6 +168,8 @@
     </nav>
 
     <div class="topbar__controls">
+      <!-- Desktop only: split every ticked row the same way (table.js splitTransactions). -->
+      <button type="button" class="hide-button split-selected-button" id="split-selected-button" hidden>Split selected</button>
       <button type="button" class="hide-button" id="hide-selected-button" hidden>Hide selected</button>
 
       <div class="topbar__filters">
@@ -387,6 +389,17 @@
           </button>
           <h2 id="user-chart-title">By User</h2>
         </div>
+        <!-- The netted transfer that squares this month's split transactions, and "Settle up" to mark every
+             one paid back (charts.js renderOwedStrip, table.js settleAllOwed). In the header,
+             so showing it never changes the tile's height. -->
+        <button type="button" class="owed-settle" id="user-owed" hidden>
+          <span class="owed-settle__swatch" aria-hidden="true"></span>
+          <span class="owed-settle__amount" id="user-owed-amount"></span>
+          <span class="owed-settle__short" id="user-owed-short"></span>
+          <span class="owed-settle__rule" aria-hidden="true"></span>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="owed-settle__label">Settle up</span>
+        </button>
         <!-- A pill switch between the two views: on = Savings (charts.js initUserMode). -->
         <button type="button" class="switch switch--between" id="user-mode" role="switch" aria-checked="false" aria-label="Show savings">
           <span class="switch__label" data-mode="spending">Spending</span>

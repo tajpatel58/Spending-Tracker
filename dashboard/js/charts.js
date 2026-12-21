@@ -22,7 +22,7 @@ import {
   todayIso,
 } from './forecast.js';
 import { closeBudgetEditor } from './budget-editor.js';
-import { cssVar, currency, currencyShort, escapeAttr, formatDate, signedFixed } from './format.js';
+import { cssVar, currency, currencyShort, escapeAttr, formatDate, moneyMarkup, signedFixed } from './format.js';
 import { motion } from './motion.js';
 import {
   BUDGET_GROUP_COLORS,
@@ -33,11 +33,11 @@ import {
   isExpense,
   isHeroExpense,
   isVariableExpense,
-  spendOwner,
   spendOwnerColor,
+  spendShares,
   state,
 } from './state.js';
-import { renderTable } from './table.js';
+import { renderTable, settleAllOwed } from './table.js';
 import { hasHolidays, heroWithHolidays, HOLIDAYS_GROUP, monthActuals, monthBudgets, tripsIn } from './trip-budgets.js';
 
 let categoryChart, trendChart, userChart, paceChart;
@@ -97,6 +97,11 @@ function renderDonut({ chart, canvasId, legendId, entries, totalLabel, noun, emp
   const wrap = canvas.parentElement;
   const legend = document.getElementById(legendId);
   const colors = entries.map((e) => (e.color.startsWith('var(') ? cssVar(e.color.slice(4, -1)) : e.color));
+  // A hatched entry (money still owed, in the By User doughnut) is drawn in stripes of its colour.
+  const hatches = entries.map((e, i) => (e.hatched ? {
+    lit: stripePattern(colors[i], { fill: 0.24, line: 0.85 }),
+    dim: stripePattern(colors[i], { fill: 0.07, line: 0.24 }),
+  } : null));
   const total = entries.reduce((s, e) => s + e.total, 0);
   const drawn = entries.some((e) => e.total > 0); // anything to draw a slice for
   let active = null;
@@ -133,7 +138,12 @@ function renderDonut({ chart, canvasId, legendId, entries, totalLabel, noun, emp
       datasets: [{
         data: drawn ? entries.map((e) => Math.max(0, e.total)) : [1],
         backgroundColor: drawn
-          ? (c) => (active === null || c.dataIndex === active ? colors[c.dataIndex] : fade(colors[c.dataIndex], 0.28))
+          ? (c) => {
+            const lit = active === null || c.dataIndex === active;
+            const hatch = hatches[c.dataIndex];
+            if (hatch) return lit ? hatch.lit : hatch.dim;
+            return lit ? colors[c.dataIndex] : fade(colors[c.dataIndex], 0.28);
+          }
           : [cssVar('--border')],
         // A slim ring of rounded slices with real gaps between them.
         borderWidth: 0,
@@ -189,7 +199,7 @@ function renderDonut({ chart, canvasId, legendId, entries, totalLabel, noun, emp
   legend.classList.remove('has-active'); // a fresh chart starts with nothing highlighted
   legend.innerHTML = entries.map((e, i) => `
     <li data-index="${i}" data-id="${escapeAttr(e.id)}" tabindex="0" style="--i:${Math.min(i, LEGEND_LIMIT)}"${i >= LEGEND_LIMIT ? ' class="legend__extra"' : ''}>
-      <span class="legend__swatch" style="background:${e.color}"></span>
+      <span class="legend__swatch${e.hatched ? ' legend__swatch--hatched' : ''}" style="${e.hatched ? `--swatch:${e.color}` : `background:${e.color}`}"></span>
       <span class="legend__name">${escapeAttr(e.label)}</span>
       ${e.badge ? `<span class="est-badge" title="${escapeAttr(e.badge.title)}"><span aria-hidden="true">${escapeAttr(e.badge.text)}</span><span class="visually-hidden">${escapeAttr(e.badge.spoken)}</span></span>` : ''}
       <span class="legend__amount${e.total < 0 ? ' is-negative' : ''}">${currencyShort(e.total)}</span>
@@ -402,9 +412,16 @@ export function renderUserChart({ sweep = false } = {}) {
   }
   const expenses = (TRANSACTIONS[state.month] || []).filter((transaction) => !transaction.hidden && isExpense(transaction));
   const totals = {};
+  // What each person still owes for split transactions someone else paid: { Radhika: { Taj: 51.84 } }.
+  const owed = {};
+  // A split transaction counts to each person by their share of it (spendShares);
+  // a share still owed to whoever paid is kept apart, to draw hatched beside them.
   expenses.forEach((transaction) => {
-    const user = spendOwner(transaction);
-    totals[user] = (totals[user] || 0) + Math.abs(transaction.amount);
+    spendShares(transaction).forEach(({ owner, weight, owes }) => {
+      const amount = Math.abs(transaction.amount) * weight;
+      totals[owner] = (totals[owner] || 0) + amount;
+      if (owes) (owed[owner] ||= {})[owes] = (owed[owner][owes] || 0) + amount;
+    });
   });
   if (userDrill && !totals[userDrill]) userDrill = null;
 
@@ -412,30 +429,58 @@ export function renderUserChart({ sweep = false } = {}) {
   let count;
   if (userDrill) {
     // The user's biggest transactions, in shades of their colour; the rest share a grey "Other" slice.
+    // Each with the user's share of it: all of it, or their part of a split one.
+    // A share still owed to whoever paid says so ("· owes Taj").
     const own = expenses
-      .filter((t) => spendOwner(t) === userDrill)
-      .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+      .map((t) => ({ t, part: spendShares(t).find(({ owner }) => owner === userDrill) }))
+      .filter(({ part }) => part?.weight > 0)
+      .map(({ t, part }) => ({ t, share: part.weight, owes: part.owes, total: Math.abs(t.amount) * part.weight }))
+      .sort((a, b) => b.total - a.total);
     count = own.length;
-    entries = shadeEntries(own.slice(0, USER_DRILL_LIMIT).map((t, i) => ({
+    entries = shadeEntries(own.slice(0, USER_DRILL_LIMIT).map(({ t, share, owes, total }, i) => ({
       id: String(t.id ?? i),
-      label: `${t.merchant.trim()} · ${formatDate(t.date).replace(/^0/, '')}`,
-      total: Math.abs(t.amount),
+      label: `${t.merchant.trim()} · ${formatDate(t.date).replace(/^0/, '')}${owes ? ` · owes ${owes}` : share < 1 ? ' · split' : ''}`,
+      total,
     })), spendOwnerColor(userDrill));
     const rest = own.slice(USER_DRILL_LIMIT);
     if (rest.length) {
       entries.push({
         id: 'other',
         label: `Other (${rest.length})`,
-        total: rest.reduce((sum, t) => sum + Math.abs(t.amount), 0),
+        total: rest.reduce((sum, { total }) => sum + total, 0),
         color: cssVar('--border'),
       });
     }
   } else {
+    // Each person's slice (biggest first), then, right after it and hatched in their
+    // colour, what they still owe for split transactions someone else's card paid,
+    // netted both ways: if Taj owes Radhika £11.75 and she owes him £163.30, only her
+    // £151.55 is hatched (netTransfers, as "Settle up" shows), and the rest is solid.
+    const netOwed = {};
+    netTransfers(owedPairs(owed)).forEach(({ from, to, amount }) => { (netOwed[from] ||= {})[to] = amount; });
     entries = Object.entries(totals)
-      .map(([user, total]) => ({ id: user, label: user, total, color: spendOwnerColor(user) }))
-      .filter((entry) => entry.total > 0)
-      .sort((a, b) => b.total - a.total);
+      .filter(([, total]) => total > 0)
+      .sort(([, a], [, b]) => b - a)
+      .flatMap(([user, total]) => {
+        const owing = Object.entries(netOwed[user] || {});
+        const stillOwed = owing.reduce((sum, [, amount]) => sum + amount, 0);
+        return [
+          { id: user, label: user, total: total - stillOwed, color: spendOwnerColor(user) },
+          ...owing.map(([payer, amount]) => ({
+            id: `${user}\u2192${payer}`, // a separate slice, opening into the same person
+            person: user,
+            owes: payer,
+            label: `${user} owes ${payer}`,
+            total: amount,
+            color: spendOwnerColor(user),
+            hatched: true,
+          })),
+        ];
+      })
+      .filter((entry) => entry.total >= 0.005);
   }
+  const spendTotal = entries.reduce((sum, e) => sum + e.total, 0);
+  renderOwedStrip(userDrill ? null : { owed, owing: expenses.filter((t) => spendShares(t).some(({ owes }) => owes)) });
 
   userChart = renderDonut({
     chart: userChart,
@@ -446,16 +491,84 @@ export function renderUserChart({ sweep = false } = {}) {
     noun: userDrill ? ['transaction', 'transactions'] : ['group', 'groups'],
     count,
     emptyText: 'No spending this month',
-    onSelect: userDrill ? null : (entry, how) => openUser(entry.id, how),
+    onSelect: userDrill ? null : (entry, how) => openUser(entry.person || entry.id, how),
+    // A hatched slice: what's still owed, e.g. "Not yet paid back · 12%".
+    centerMeta: userDrill ? null : (e) => (e.owes ? `Not yet paid back · ${shareOf(e.total, spendTotal)}` : `${shareOf(e.total, spendTotal)} of total`),
     sweep,
   });
   setDrillHeader('user', userDrill, 'By User', sweep);
 }
 renderDonut.rerender['user-legend'] = () => renderUserChart();
 
+/** The split transactions "Settle up" would mark paid back, and the transfers that square them. */
+let owedToSettle = { owing: [], transfers: [] };
+
+/** What's owed, { Radhika: { Taj: 163.3 } }, as a list: [{ debtor, payer, amount }] (pennies and up). */
+function owedPairs(owed) {
+  return Object.entries(owed).flatMap(([debtor, to]) => Object.entries(to)
+    .filter(([, amount]) => amount >= 0.005)
+    .map(([payer, amount]) => ({ debtor, payer, amount })));
+}
+
+/**
+ * Nets what people owe each other into the transfers that settle it: for
+ * each two people, whoever owes more pays the difference, e.g. Radhika
+ * owes Taj £163.30 and Taj owes Radhika £11.75 -> Radhika pays Taj
+ * £151.55. [{ from, to, amount }], biggest first; none when they're even.
+ */
+function netTransfers(pairs) {
+  const net = {};
+  pairs.forEach(({ debtor, payer, amount }) => {
+    const [a, b] = [debtor, payer].sort();
+    const key = `${a}\u2194${b}`;
+    net[key] ||= { a, b, amount: 0 }; // > 0: a pays b
+    net[key].amount += debtor === a ? amount : -amount;
+  });
+  return Object.values(net)
+    .map(({ a, b, amount }) => (amount >= 0 ? { from: a, to: b, amount } : { from: b, to: a, amount: -amount }))
+    .map((t) => ({ ...t, amount: Math.round(t.amount * 100) / 100 }))
+    .filter(({ amount }) => amount >= 0.01)
+    .sort((x, y) => y.amount - x.amount);
+}
+
+/**
+ * "Settle up" in the By User header: the transfer that squares this
+ * month's split transactions, netted both ways (netTransfers), and a click
+ * marks every one of them paid back. Its swatch is hatched in the payer's
+ * colour, as their owed slice. Hidden when nothing's owed, in Savings
+ * mode, and when the doughnut is opened into a user. It sits in the header
+ * so it never changes the tile's height.
+ */
+function renderOwedStrip(view) {
+  const button = document.getElementById('user-owed');
+  if (!button) return;
+  const pairs = view ? owedPairs(view.owed) : [];
+  const transfers = netTransfers(pairs);
+  owedToSettle = { owing: view?.owing || [], transfers };
+  button.hidden = !pairs.length;
+  if (!pairs.length) return;
+  pairs.sort((x, y) => y.amount - x.amount);
+  const n = owedToSettle.owing.length;
+  const total = transfers.reduce((sum, { amount }) => sum + amount, 0);
+  // The working, e.g. "Radhika owes Taj £163.30 · Taj owes Radhika £11.75 → Radhika transfers Taj £151.55".
+  const owes = pairs.map(({ debtor, payer, amount }) => `${debtor} owes ${payer} ${currency(amount)}`).join(' · ');
+  const result = transfers.length
+    ? transfers.map(({ from, to, amount }) => `${from} transfers ${to} ${currency(amount)}`).join(' · ')
+    : 'all even';
+  const working = pairs.length > 1 ? `${owes} → ${result}` : owes;
+  const what = `${n} split ${n === 1 ? 'transaction' : 'transactions'}`;
+  button.style.setProperty('--owed-color', spendOwnerColor(transfers[0]?.from || pairs[0].debtor));
+  const amount = transfers.length ? moneyMarkup(currency(total)) : 'Even';
+  document.getElementById('user-owed-amount').innerHTML = amount;
+  document.getElementById('user-owed-short').innerHTML = transfers.length ? moneyMarkup(currencyShort(total)) : 'Even'; // phones: whole pounds
+  button.title = `${working} · settle up: mark ${what} as paid back`;
+  button.setAttribute('aria-label', `${working}. Settle up: mark ${what} as paid back`);
+}
+
 /** The By User doughnut's Savings mode: each person's savings this month (see renderUserChart). */
 function renderUserSavings(sweep) {
   userDrill = null; // opening a user is a Spending view
+  renderOwedStrip(null);
   const people = savingsByPerson(state.month);
   const byPerson = Object.fromEntries(people.map((p) => [p.person, p]));
   const entries = people
@@ -497,6 +610,7 @@ function renderUserSavings(sweep) {
  * device and sweeps the doughnut round into the other view.
  */
 export function initUserMode() {
+  document.getElementById('user-owed')?.addEventListener('click', () => settleAllOwed(owedToSettle.owing, owedToSettle.transfers));
   const toggle = document.getElementById('user-mode');
   const sync = () => toggle.setAttribute('aria-checked', String(state.userMode === 'savings'));
   sync();

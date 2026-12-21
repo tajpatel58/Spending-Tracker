@@ -2090,6 +2090,85 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   border-radius: 2px;
   flex-shrink: 0;
 }
+/* Money still owed (the By User doughnut's hatched slices): the same stripes, in small. */
+.legend__swatch--hatched {
+  background: repeating-linear-gradient(-45deg,
+    color-mix(in srgb, var(--swatch) 85%, transparent) 0 1.5px,
+    color-mix(in srgb, var(--swatch) 22%, transparent) 1.5px 3px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--swatch) 55%, transparent);
+}
+
+/* By User: "▨ £151.55 │ ✓ Settle up", a slim gold pill in the header beside
+   the Spending/Savings switch, shown only while something's owed. The
+   swatch is hatched in the debtor's colour, as their owed slice. The pill
+   is no taller than the switch (and its negative margins absorb any
+   difference), so showing it never changes the tile's height, nor the
+   row it shares with the tile beside it. */
+.owed-settle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin: -4px 14px -4px auto;
+  padding: 0 10px 0 8px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  color: var(--gold-strong);
+  white-space: nowrap;
+  background: var(--gold-soft);
+  border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
+  border-radius: var(--radius-full);
+  box-shadow: var(--control-shine);
+  cursor: pointer;
+  animation: owed-in var(--motion-base) var(--ease-out) both;
+  transition: border-color var(--transition), background var(--transition), transform var(--transition);
+}
+.owed-settle[hidden] { display: none; }
+@keyframes owed-in { from { opacity: 0; transform: translateY(2px); } }
+.owed-settle__swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(-45deg,
+    color-mix(in srgb, var(--owed-color) 85%, transparent) 0 1.5px,
+    color-mix(in srgb, var(--owed-color) 20%, transparent) 1.5px 3px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--owed-color) 55%, transparent);
+}
+.owed-settle__amount,
+.owed-settle__short {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 450;
+  letter-spacing: -0.01em;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--text);
+}
+.owed-settle__short { display: none; }
+.owed-settle__rule { width: 1px; height: 12px; background: color-mix(in srgb, var(--gold) 40%, transparent); }
+@media (hover: hover) {
+  .owed-settle:hover { border-color: color-mix(in srgb, var(--gold) 75%, transparent); background: color-mix(in srgb, var(--gold) 22%, transparent); }
+}
+.owed-settle:active { transform: scale(0.97); }
+.owed-settle:focus-visible { outline: 1.5px solid var(--ring); outline-offset: 2px; }
+/* Phones: the header has room for "✓ £152" only (check first, whole
+   pounds), so the title keeps its space; the tooltip says the rest. */
+@media (max-width: 560px) {
+  .owed-settle { gap: 3px; margin-right: 6px; padding: 0 7px 0 6px; font-size: var(--fs-micro); }
+  .owed-settle svg { order: -1; }
+  .owed-settle__swatch, .owed-settle__rule, .owed-settle__label, .owed-settle__amount { display: none; }
+  .owed-settle__short { display: inline; font-size: 13px; }
+  .tile__header:has(.owed-settle:not([hidden])) .switch--between { gap: 6px; }
+}
+/* The narrowest phones (iPhone SE/mini): just the gold "£152" pill. */
+@media (max-width: 380px) {
+  .owed-settle { margin-right: 4px; }
+  .owed-settle svg { display: none; }
+  .tile__header:has(.owed-settle:not([hidden])) .switch--between { gap: 4px; }
+}
 
 .legend__name {
   flex: 1;
@@ -2435,6 +2514,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 }
 
 .tx-table__amount {
+  position: relative; /* for a split row's ring (.split-mark) */
   text-align: right;
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
@@ -2511,6 +2591,36 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
     border-color: var(--gold);
     color: var(--surface);
   }
+}
+
+/* "Split selected": the same pill as "Hide selected", but in the green
+   (the colour of "paid back") rather than gold, led by a small ring in
+   the two people's colours like the one by a split row's amount, so it
+   reads as a different action. Desktop only (phones split a row at a
+   time, from its swipe). */
+.split-selected-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.split-selected-button[hidden] { display: none; }
+.split-selected-button::before {
+  content: '';
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: conic-gradient(var(--user-2) 0 50%, var(--user-1) 50% 100%);
+  -webkit-mask: radial-gradient(circle, transparent 2.6px, #000 3.1px);
+  mask: radial-gradient(circle, transparent 2.6px, #000 3.1px);
+}
+@media (hover: hover) {
+  .split-selected-button:hover { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+}
+@media (max-width: 560px) {
+  .split-selected-button { display: none; }
 }
 
 .hide-button:disabled {
@@ -3405,6 +3515,391 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 
 @media (hover: hover) {
   .datepicker__reset:hover { background: var(--accent-soft); }
+}
+
+/* Splitting a transaction between people (split-editor.js). The glass of
+   the date picker and menus, a gold eyebrow as on the page headings, and a
+   card per person with their part as a serif figure, like the stat tiles.
+   Beneath, the two shares as one bar in each person's colour (as on the
+   Trips page's "Who paid"), with a knob like the budget gauges'. A bottom
+   sheet on phones. */
+.split-editor {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 340px;
+  padding: var(--space-4) var(--space-4) var(--space-4);
+  color: var(--text);
+  background: var(--glass-3);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: var(--backdrop-float);
+  backdrop-filter: var(--backdrop-float);
+  border: var(--hairline) solid var(--tile-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-3);
+  animation: split-in 320ms var(--ease-luxe) both;
+}
+@keyframes split-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
+.split-editor[hidden] { display: none; }
+/* Desktop: the page dims behind the centred window, as it does behind a sheet. */
+.split-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: var(--scrim);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-slow) var(--ease-out);
+}
+.split-scrim.is-visible { opacity: 1; pointer-events: auto; }
+.split-editor.is-sheet.is-sheet { gap: var(--space-4); padding-top: 10px; }
+.split-editor.is-sheet.is-sheet[hidden] { display: flex; }
+
+/* "— SPLIT", in gold tracked capitals, and the close button. */
+.split-editor__header { display: flex; align-items: center; justify-content: space-between; margin: -2px -4px -6px 0; }
+.split-editor__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.split-editor__eyebrow::before { content: ''; width: 18px; border-top: 1px solid currentColor; }
+.split-editor__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--text-faint);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: color var(--transition), background var(--transition), border-color var(--transition);
+}
+@media (hover: hover) {
+  .split-editor__close:hover { color: var(--text); background: var(--glass-control); border-color: var(--border); }
+}
+.split-editor__close:focus-visible { outline: 1.5px solid var(--ring); outline-offset: 0; }
+
+/* What's being split: the merchant and date, and the whole amount as a serif figure. */
+.split-editor__subject {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.split-editor__what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.split-editor__merchant { overflow: hidden; font-size: 15px; font-weight: 550; letter-spacing: -0.01em; text-overflow: ellipsis; white-space: nowrap; }
+.split-editor__date { font-size: 12px; color: var(--text-faint); }
+.split-editor__total {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 450;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* A card per person: a dot in their colour and their name, their part as a
+   serif figure, and its percentage; each figure can be typed over. */
+.split-editor__people { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.split-person {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: var(--space-3) var(--space-3) 10px;
+  background: var(--glass-well);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--control-shine);
+  transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
+}
+/* A thread of the person's colour along the top edge. */
+.split-person::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: var(--space-3);
+  right: var(--space-3);
+  height: 2px;
+  background: linear-gradient(90deg, var(--person-color), color-mix(in srgb, var(--person-color) 0%, transparent));
+  border-radius: 0 0 2px 2px;
+  opacity: 0.85;
+}
+.split-person:focus-within {
+  background: var(--glass-control);
+  border-color: color-mix(in srgb, var(--gold) 60%, transparent);
+  box-shadow: var(--control-shine), 0 0 0 3px var(--gold-soft);
+}
+.split-person__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.split-person__dot { flex: none; width: 7px; height: 7px; background: var(--person-color); border-radius: 50%; box-shadow: 0 0 0 2px color-mix(in srgb, var(--person-color) 18%, transparent); }
+
+.split-person__amount,
+.split-person__pct { display: flex; align-items: baseline; cursor: text; }
+.split-person__amount {
+  font-family: var(--font-display);
+  font-weight: 450;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.02em;
+}
+.split-person__sym { margin-right: 1px; font-size: 14px; color: var(--text-muted); transform: translateY(-0.45em); }
+.split-person__input {
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: none;
+  border-radius: 0;
+  outline: none;
+}
+.split-person__input--gbp { font-size: 24px; line-height: 1.1; }
+.split-person__input--gbp[readonly] { color: var(--text-muted); cursor: default; }
+.split-person__pct {
+  align-self: flex-start;
+  gap: 1px;
+  padding-bottom: 1px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  border-bottom: 1px dotted color-mix(in srgb, var(--text-faint) 60%, transparent);
+  transition: color var(--transition), border-color var(--transition);
+}
+.split-person__input--pct { width: 4ch; font-weight: 500; color: var(--text-muted); }
+/* Where the browser can, the % field is as wide as its figure, so the dotted rule fits it. */
+@supports (field-sizing: content) {
+  .split-person__input--pct { field-sizing: content; width: auto; min-width: 1ch; }
+}
+.split-person__pct:focus-within { color: var(--gold-strong); border-bottom-color: var(--gold); }
+.split-person__pct:focus-within .split-person__input--pct { color: var(--text); }
+@media (hover: hover) {
+  .split-person:hover:not(:focus-within) { border-color: var(--border-strong); }
+  .split-person__pct:hover { border-bottom-color: var(--gold); }
+}
+.split-person__input::selection { background: var(--gold-soft); }
+
+/* The two shares as one bar, a hairline apart, and a knob at the split. */
+.split-editor__gauge {
+  --knob: 20px;
+  position: relative;
+  height: var(--knob);
+  margin: -4px 0;
+}
+.split-editor__gauge::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(var(--knob) / 2);
+  right: calc(var(--knob) / 2);
+  height: 6px;
+  transform: translateY(-50%);
+  border-radius: var(--radius-full);
+  /* Inset by the knob's radius, as the range input's own track is, so the knob's centre meets the join. */
+  background: linear-gradient(90deg,
+    var(--me-color) 0 calc(var(--share, 50%) - 2px),
+    transparent calc(var(--share, 50%) - 2px) calc(var(--share, 50%) + 2px),
+    var(--other-color) calc(var(--share, 50%) + 2px) 100%);
+}
+.split-editor__slider {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: none;
+  cursor: grab;
+}
+.split-editor__slider:active { cursor: grabbing; }
+.split-editor__slider:focus { outline: none; }
+.split-editor__slider::-webkit-slider-runnable-track { height: var(--knob); background: none; }
+.split-editor__slider::-moz-range-track { height: var(--knob); background: none; }
+.split-editor__slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--knob);
+  height: var(--knob);
+  background: radial-gradient(circle, var(--gold) 0 3px, var(--surface) 3.5px);
+  border: 1.5px solid var(--gold);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.14), 0 4px 10px -2px rgb(0 0 0 / 0.18);
+  transition: transform var(--motion-fast) var(--ease-spring), box-shadow var(--motion-fast) var(--ease-out);
+}
+.split-editor__slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--knob);
+  height: var(--knob);
+  background: radial-gradient(circle, var(--gold) 0 3px, var(--surface) 3.5px);
+  border: 1.5px solid var(--gold);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.14), 0 4px 10px -2px rgb(0 0 0 / 0.18);
+  transition: transform var(--motion-fast) var(--ease-spring), box-shadow var(--motion-fast) var(--ease-out);
+}
+@media (hover: hover) {
+  .split-editor__slider:hover::-webkit-slider-thumb { transform: scale(1.08); }
+  .split-editor__slider:hover::-moz-range-thumb { transform: scale(1.08); }
+}
+.split-editor__slider:active::-webkit-slider-thumb { transform: scale(1.15); box-shadow: 0 0 0 6px var(--gold-soft), 0 4px 10px -2px rgb(0 0 0 / 0.2); }
+.split-editor__slider:active::-moz-range-thumb { transform: scale(1.15); box-shadow: 0 0 0 6px var(--gold-soft), 0 4px 10px -2px rgb(0 0 0 / 0.2); }
+.split-editor__slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--gold-soft), 0 0 0 5px var(--gold); }
+.split-editor__slider:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px var(--gold-soft), 0 0 0 5px var(--gold); }
+
+/* Quick picks, and who it's split with when there's a choice: quiet pills, gold when chosen. */
+.split-editor__presets,
+.split-editor__with { display: flex; flex-wrap: wrap; gap: 6px; }
+.split-editor__chip {
+  position: relative;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--glass-control);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  box-shadow: var(--control-shine);
+  cursor: pointer;
+  transition: color var(--transition), border-color var(--transition), background var(--transition);
+}
+.split-editor__chip input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+@media (hover: hover) {
+  .split-editor__chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--gold) 55%, transparent); }
+}
+.split-editor__chip[aria-pressed="true"],
+.split-editor__chip:has(input:checked) { color: var(--gold-strong); background: var(--gold-soft); border-color: color-mix(in srgb, var(--gold) 45%, transparent); }
+.split-editor__chip:focus-visible,
+.split-editor__chip:has(input:focus-visible) { outline: 1.5px solid var(--ring); outline-offset: 1px; }
+
+/* "Paid back": a hatched swatch in the other person's colour (as their owed
+   slice in the By User doughnut), who owes whom, and the gold switch. Once
+   it's on, the swatch fills in solid. */
+.split-editor__settle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px var(--space-3);
+  background: var(--glass-well);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--control-shine);
+}
+.split-editor__settle[hidden] { display: none; }
+.split-editor__owed {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(-45deg,
+    color-mix(in srgb, var(--owed-color) 85%, transparent) 0 2px,
+    color-mix(in srgb, var(--owed-color) 20%, transparent) 2px 4px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--owed-color) 55%, transparent);
+  transition: background var(--motion-base) var(--ease-out);
+}
+.split-editor__settle.is-settled .split-editor__owed { background: var(--owed-color); }
+.split-editor__settle-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.split-editor__settle-title { font-size: 13px; font-weight: 550; color: var(--text); }
+.split-editor__settle-note { display: flex; flex-direction: column; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.split-editor__settle-note > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-editor__settle.is-settled .split-editor__settle-note { color: var(--accent); }
+.split-editor__settled:focus-visible .switch__track { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ring); }
+.split-editor__settled { flex: none; padding: 4px 0; }
+
+/* Remove (quiet, in rose) and Save (gold, as when saving budgets). */
+.split-editor__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.split-editor__remove,
+.split-editor__save {
+  height: 34px;
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: color var(--transition), background var(--transition), border-color var(--transition), transform var(--motion-fast) var(--ease-out);
+}
+.split-editor__remove { margin-left: -8px; padding: 0 var(--space-2); color: var(--rose); background: none; border: 1px solid transparent; }
+.split-editor__save {
+  color: var(--gold-strong);
+  background: var(--gold-soft);
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  box-shadow: var(--control-shine);
+}
+@media (hover: hover) {
+  .split-editor__remove:hover { background: var(--rose-soft); }
+  .split-editor__save:hover { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 20%, transparent); }
+}
+.split-editor__save:active,
+.split-editor__remove:active { transform: scale(0.97); }
+.split-editor__save:focus-visible,
+.split-editor__remove:focus-visible { outline: 1.5px solid var(--ring); outline-offset: 1px; }
+
+/* Phones: full-size type (the phone scale) and room for fingers. */
+@media (max-width: 560px) {
+  .split-editor__merchant { font-size: var(--fs-lead); }
+  .split-editor__date, .split-person__name { font-size: var(--fs-caption); }
+  .split-editor__total { font-size: var(--fs-figure); }
+  .split-person__input--gbp { font-size: var(--fs-figure); }
+  .split-person__pct, .split-editor__chip { font-size: var(--fs-small); }
+  .split-editor__chip { padding: 7px 14px; }
+  .split-editor__settle-title { font-size: var(--fs-body); }
+  .split-editor__settle-note { font-size: var(--fs-caption); }
+  .split-editor__gauge { --knob: 26px; }
+  .split-editor__remove, .split-editor__save { height: 42px; font-size: var(--fs-lead); }
+  .split-editor__save { flex: 1; max-width: 60%; }
+}
+
+/* A split row's amount carries a small ring: each person's share in their
+   colour, the account owner's first, from twelve o'clock. Its title says who has what. */
+.split-mark {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  background: var(--split-ring);
+  /* At one fixed spot on every row, whatever the amount's width, so the
+     rings line up down the table: desktop, at the start of the amount
+     column (in its left padding); phones, a set distance in from the
+     row's right edge (below). */
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  margin: -6px 0 0;
+  border-radius: 50%;
+  -webkit-mask: radial-gradient(circle, transparent 0 3px, #000 3.5px);
+  mask: radial-gradient(circle, transparent 0 3px, #000 3.5px);
+  cursor: help;
 }
 
 
@@ -4962,6 +5457,11 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
   .tx-table tbody .tx-table__select { grid-area: hide; width: auto; }
   .tx-table tbody .tx-table__merchant { grid-area: merchant; }
   .tx-table tbody .tx-table__amount { grid-area: amount; justify-self: end; }
+  /* Phones: each row lays out on its own, so a split row's amount is given
+     room for up to "−£999.99" with its ring at the left of that, putting
+     the rings at the same distance from the edge on every row. */
+  .tx-table tbody .tx-table__amount:has(.split-mark) { min-width: calc(18px + 12px + 4.7em); padding-left: 18px; }
+  .tx-table tbody .tx-table__amount .split-mark { left: 0; }
   .tx-table tbody .tx-table__date { display: none; }
   .tx-table tbody .tx-table__account {
     grid-area: meta;
@@ -5009,7 +5509,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
     bottom: 0;
     left: 100%;
     display: flex;
-    width: 144px;
+    width: 216px; /* row-swipe.js ACTIONS_WIDTH */
   }
   .tx-swipe {
     flex: 1;
@@ -5022,6 +5522,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
     cursor: pointer;
   }
   .tx-swipe--edit { color: var(--gold-strong); background: var(--gold-soft); }
+  .tx-swipe--split { color: var(--text); background: color-mix(in srgb, var(--text) 8%, var(--surface)); }
   .tx-swipe--hide { color: var(--rose); background: var(--rose-soft); }
   .tx-swipe:active { opacity: 0.6; }
   .chart-tile__body { flex-direction: column; align-items: flex-start; }
@@ -6057,6 +6558,7 @@ html.theme-transition .view-nav__link.is-active { view-transition-name: none; }
   .account-picker.multiselect__panel,
   .user-menu__panel,
   .datepicker,
+  .split-editor,
   .menu { border-color: transparent; }
   .tile { position: relative; }
 
@@ -6066,6 +6568,7 @@ html.theme-transition .view-nav__link.is-active { view-transition-name: none; }
   .multiselect__panel::after,
   .user-menu__panel::after,
   .datepicker::after,
+  .split-editor::after,
   .menu::after,
   .view-nav::after {
     content: '';

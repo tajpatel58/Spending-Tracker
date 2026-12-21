@@ -17,16 +17,20 @@ export function fade(hex, alpha) {
   return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${alpha})`;
 }
 
-/** Diagonal stripes in `color` — the "still to come" part of a month's bar. */
-export function stripePattern(color) {
+/**
+ * Diagonal stripes in `color` — the "still to come" part of a month's bar,
+ * and money still owed in the By User doughnut. `fill` and `line` are how
+ * strong the ground and the stripes are.
+ */
+export function stripePattern(color, { fill = 0.16, line = 0.6 } = {}) {
   const size = 8;
   const tile = document.createElement('canvas');
   tile.width = size;
   tile.height = size;
   const g = tile.getContext('2d');
-  g.fillStyle = fade(color, 0.16);
+  g.fillStyle = fade(color, fill);
   g.fillRect(0, 0, size, size);
-  g.strokeStyle = fade(color, 0.6);
+  g.strokeStyle = fade(color, line);
   g.lineWidth = 2;
   g.beginPath();
   g.moveTo(-2, size + 2); g.lineTo(size + 2, -2);
