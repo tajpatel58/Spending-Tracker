@@ -11,6 +11,11 @@ on:
         description: "Dry run: estimate Claude cost only (no LLM calls, no Supabase uploads)"
         type: boolean
         default: true
+      # Shows as a text box on the "Run workflow" button, pre-filled with the scheduled runs' cap.
+      max_llm_cost_usd:
+        description: "Max Claude cost in USD: the run aborts if the worst-case estimate is above this"
+        type: string
+        default: "0.01"
 
   # Every 6 hours at :21 past: 00:21, 06:21, 12:21, 18:21 UTC (cron is always UTC on GitHub).
   # Off the top of the hour, when GitHub is busiest and most likely to delay or drop runs.
@@ -44,7 +49,9 @@ jobs:
       LOG_LEVEL: INFO        # console level; the uploaded log file always has full DEBUG detail
       # Cost guards (checked before any Claude request is sent):
       LLM_DRY_RUN: ${{ inputs.dry_run || false }}   # scheduled runs have no inputs -> false
-      MAX_LLM_COST_USD: "0.01"   # abort the run if the worst-case estimate is above this
+      # Abort the run if the worst-case estimate is above this: the amount typed in on a
+      # manual run, else 0.01 (scheduled runs have no inputs).
+      MAX_LLM_COST_USD: ${{ inputs.max_llm_cost_usd || '0.01' }}
 
     steps:
       # 1. Download this repo's code onto the runner.
