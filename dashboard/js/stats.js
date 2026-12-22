@@ -18,6 +18,7 @@ import {
   daysLoaded,
   expectedSalaries,
   shiftMonth,
+  spendCutoffDate,
   sumAbs,
 } from './forecast.js';
 import { currency, currencyShort, escapeAttr, moneyMarkup, signedFixed } from './format.js';
@@ -139,7 +140,11 @@ export function renderStats() {
   // The Holidays toggle is only offered in a month with holidays to leave out.
   document.getElementById('pace-holiday-toggle').hidden = !hasHolidays(state.month);
   const withHolidays = heroWithHolidays();
-  const keep = isHeroExpense;
+  // Spending so far: up to the latest transaction (spendCutoffDate), so a payment moved by
+  // hand onto a later day (e.g. tickets onto their event's date) waits for that day, as the forecast
+  // counts that day at its event budget instead.
+  const cutoff = spendCutoffDate();
+  const keep = (t) => isHeroExpense(t) && t.date <= cutoff;
   const total = sumAbs(txs.filter(keep));
 
   const idx = MONTHS.findIndex((m) => m.key === state.month);
@@ -214,7 +219,7 @@ export function renderStats() {
     savedNote.className = 'stat-tile__delta';
   }
 
-  const shown = txs.filter((t) => !(withoutFixed && t.category === 'fixed_expense') && (withHolidays || t.category !== 'holiday'));
+  const shown = txs.filter((t) => t.date <= cutoff && !(withoutFixed && t.category === 'fixed_expense') && (withHolidays || t.category !== 'holiday'));
   const expenseCount = shown.filter(keep).length;
   const avg = expenseCount ? total / expenseCount : 0;
   document.getElementById('stat-count-note').textContent = `${shown.length} transaction${shown.length === 1 ? '' : 's'}`

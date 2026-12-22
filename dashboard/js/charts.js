@@ -809,9 +809,9 @@ export function renderPaceChart(pace, { onScrub } = {}) {
   // (The tooltip says which target; the legend keeps one wording so the switch beside it never shifts.)
   const targetLabel = state.paceWithoutFixed ? 'Everyday target' : 'Target pace';
   const running = runningTotals(month, keep);
-  // The line stops at the last loaded day, but ends on everything spent this month:
-  // a payment re-dated past that day (manual_date) is still in the tile's headline figure.
-  const thisMonth = running.map((value, i) => (i < loaded - 1 ? value : i === loaded - 1 ? running[days - 1] : null));
+  // The line stops at the last loaded day, on what was spent up to it — the tile's headline
+  // figure: a payment re-dated past that day (manual_date) waits for its day (stats.js renderStats).
+  const thisMonth = running.map((value, i) => (i < loaded ? value : null));
   const prevKey = shiftMonth(month, -1);
   // With holidays counted, last month is left off: a month with a trip can't fairly be set against one without.
   const prev = heroWithHolidays() || !TRANSACTIONS[prevKey]?.length ? null : runningTotals(prevKey, keep);

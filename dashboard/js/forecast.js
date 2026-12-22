@@ -51,6 +51,23 @@ export function lastLoadedDate() {
 }
 
 /**
+ * Where the forecast's "spent so far" stops: the latest transaction up to
+ * and including today, by the bank's date (not a date changed by hand).
+ * Every day after this one is
+ * forecast (the daily average plus its event budgets), and spending moved
+ * by hand onto one of those days is left out of "spent so far" — so a
+ * ticket paid early and moved onto its event's day is counted once, as the
+ * event's budget, not twice.
+ */
+export function spendCutoffDate() {
+  const today = todayIso();
+  return Object.values(TRANSACTIONS).flat().reduce((max, t) => {
+    const date = t.originalDate ?? t.date;
+    return date <= today && date > max ? date : max;
+  }, '');
+}
+
+/**
  * How many days of a month have data loaded: up to the latest loaded
  * transaction in the month it falls in, every day of months before it.
  * Statements arrive in batches, so this can trail today.
@@ -78,18 +95,20 @@ export function coverageLine(month) {
 /**
  * Forecasts a month's total spend:
  *     3-month average of monthly fixed expenses
- *   + everyday spend (excl. fixed and holidays) on days already loaded
- *   + 3-month daily average (excl. fixed and holidays) × days not loaded yet
+ *   + everyday spend (excl. fixed and holidays) up to the cutoff (spendCutoffDate)
+ *   + 3-month daily average (excl. fixed and holidays) × days after the cutoff
  *   + holidays: each trip in the month at its budget (Trips page) until
  *     its last day has loaded, then at what it actually cost; plus any
  *     Holiday spending outside a trip
- *   + event budgets on days not loaded yet (a Holiday event during a trip
+ *   + event budgets on days after the cutoff (a Holiday event during a trip
  *     is already in the trip's budget, so it isn't counted twice).
  * Both averages cover the previous three months that have data.
  */
 export function forecastSpend(month) {
   const txs = getMonthTransactions(month);
-  const spent = sumAbs(txs.filter(isEverydayExpense));
+  const loadedTo = spendCutoffDate();
+  // Spending dated after the cutoff (moved there by hand) is left to that day's event budget.
+  const spent = sumAbs(txs.filter((t) => isEverydayExpense(t) && t.date <= loadedTo));
 
   const history = [1, 2, 3].map((n) => shiftMonth(month, -n)).filter((key) => TRANSACTIONS[key]?.length);
   const historyFixed = history.reduce((s, key) => s + sumAbs(getMonthTransactions(key).filter((t) => t.category === 'fixed_expense')), 0);
@@ -98,8 +117,6 @@ export function forecastSpend(month) {
   // Holidays are one-offs, so they'd inflate a "typical day" — leave them out of the average.
   const historySpend = history.reduce((s, key) => s + sumAbs(getMonthTransactions(key).filter(isEverydayExpense)), 0);
   const dailyAvg = historyDays ? historySpend / historyDays : 0;
-
-  const loadedTo = lastLoadedDate();
 
   // Holidays: a trip counts at its budget (or what's spent, once that's more)
   // until every day of it has loaded; from then on, at what it cost.
