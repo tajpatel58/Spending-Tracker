@@ -58,7 +58,7 @@ logger.bind(public=True).info(
     + (" (DRY RUN)" if dry_run else "")
 )
 
-account_mapping_df = lunchflow.load_lunchflow_account_mapping(lunchflow_account_ids)
+account_mapping_df = lunchflow.load_account_mapping(lunchflow_account_ids)
 logger.bind(public=True).info(
     f"Loaded {len(account_mapping_df)} lunchflow accounts from Supabase"
 )
@@ -107,19 +107,23 @@ def emit_summary(status: str) -> None:
 #### For each Account-ID fetch transactions + clean.
 for row in account_mapping_df.itertuples(index=False):
     account = f"{row.bank}/{row.account_id}"
-    transactions_response = lunchflow.get_transactions(
+    transactions = lunchflow.get_transactions(
         row.lunchflow_account_id, from_date=from_date
     )
 
-    transactions_df = lunchflow.transactions_to_dataframe(transactions_response)
+    transactions_df = lunchflow.transactions_to_dataframe(transactions)
 
     if transactions_df.empty:
         logger.info(f"{account}: no transactions since {from_date}")
         account_metrics[account] = "0 fetched"
         continue
 
-    cleaned_transactions_df = lunchflow.clean_lunchflow_transactions_df(
-        transactions_df, user=row.user, bank=row.bank, account_id=row.account_id
+    cleaned_transactions_df = lunchflow.clean_transactions_df(
+        transactions_df,
+        user=row.user,
+        bank=row.bank,
+        account_id=row.account_id,
+        user_account_id_mapping=row.user_account_id_mapping
     )
     logger.info(
         f"{account}: fetched {len(transactions_df)} transactions, {len(cleaned_transactions_df)} settled"
