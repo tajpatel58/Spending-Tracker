@@ -7565,7 +7565,8 @@ html.has-sheet, html.has-sheet body { overflow: hidden; }
   .quick-action__disc { width: 56px; height: 56px; }
 
   /* Transactions: no card round the list; each transaction is its own glass
-     row, with the day headings and the sort bar sitting between them. */
+     pill, with the day headings and the sort bar sitting between them. The
+     type is set a step smaller than the phone scale, so the rows stay slim. */
   .overview .table-tile { background: none; border: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .overview .table-tile::before, .overview .table-tile::after { content: none; }
   .overview .table-tile__header { padding: 0 2px 12px; }
@@ -7574,15 +7575,25 @@ html.has-sheet, html.has-sheet body { overflow: hidden; }
   .overview .tx-table tbody tr.tx-group,
   .overview .tx-table tbody tr.tx-group td { border: none; }
   .overview .tx-table tbody tr.tx-group td { padding: var(--space-5) 4px var(--space-2); }
+  .overview .tx-group__day { font-size: var(--fs-body); }
+  .overview .tx-group__total { margin-top: 1px; font-size: var(--fs-caption); }
   .overview .tx-table tbody tr:not(.tx-group) {
-    margin-bottom: var(--space-2);
-    padding: 10px 14px 10px 10px;
+    column-gap: 10px;
+    row-gap: 1px;
+    margin-bottom: 6px;
+    padding: 8px 14px 8px 10px;
     background: var(--glass-sheen), var(--glass-1);
     border: var(--hairline) solid var(--tile-border);
-    border-radius: 18px;
+    border-radius: 16px;
     box-shadow: var(--control-shine); /* no drop shadow: the list clips at its edges for the swipe actions, which would cut it off */
   }
   .overview .tx-table tbody tr:not(.tx-group):last-child { border-bottom: var(--hairline) solid var(--tile-border); }
-  .overview .tx-avatar { width: 38px; height: 38px; }
+  .overview .tx-avatar { width: 32px; height: 32px; }
+  .overview .tx-avatar__icon svg { width: 14px; height: 14px; }
+  .overview .merchant-input { font-size: 13px; }
+  .overview .amount-display, .overview .amount-input { font-size: 13px; }
+  .overview .tx-table tbody .tx-table__account { font-size: 11px; }
+  .overview .category-badge__label { padding-right: 14px; font-size: 11px; background-size: 8px auto; }
+  .overview .category-badge__dot { width: 5px; height: 5px; }
   .overview .table-tile__footer { padding: var(--space-2) 4px 0; border-top: none; }
 }
