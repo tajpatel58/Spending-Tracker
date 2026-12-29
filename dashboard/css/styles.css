@@ -86,7 +86,7 @@
 /* ---- Light theme (default) ---- */
 :root,
 [data-theme="light"] {
-  --bg: #E9ECE6;
+  --bg: #F3F0E9; /* warm porcelain */
   /* --surface is the solid colour of a card: for what must stay opaque or
      be drawn on a canvas (knobs, chart cut-outs, sticky table columns).
      Anything that's a surface in its own right uses a --glass-* layer. */
@@ -6251,6 +6251,10 @@ body::after {
 body::before { background: var(--ambient-wash); }
 body::after { background: var(--ambient-orbs); animation: ambient-in 2600ms var(--ease-luxe) both; }
 @keyframes ambient-in { from { opacity: 0; transform: scale(1.14); } }
+/* By day the lights are a soft tint on the porcelain, not a wash of colour,
+   so the cards are what the eye lands on. (The animations fade up to these.) */
+:root:not([data-theme="dark"]) body::before { opacity: 0.55; }
+:root:not([data-theme="dark"]) body::after { opacity: 0.45; }
 
 /* The month's mood (forecast.js applyMood): the same three lights, weighted
    by how the month is going. Under pace, the green comes forward and the
@@ -7409,34 +7413,90 @@ html.has-sheet, html.has-sheet body { overflow: hidden; }
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-5);
 }
-/* Each card is the glass with a wash of its own colour lit from the top left,
-   the way light catches a metal card. */
+/* The cards come in two quiet tones, alternating along the row: sage and
+   champagne by day, green slate and bronze at night. Each is a soft step off
+   the page, lit from the top left like brushed metal. The cards redefine the
+   colour tokens for what sits on them, so every part reads on its tone. */
 .overview .wallet-card {
-  --card-tint: var(--gold);
   --card-pad: 22px;
+  /* By day: ink type on both tones. */
+  --text: #1F2620;
+  --text-muted: rgba(31, 38, 32, 0.7);
+  --text-faint: rgba(31, 38, 32, 0.56);
+  --accent: #1F6650;
+  --accent-soft: rgba(31, 102, 80, 0.1);
+  --gold: #7A5A1F;
+  --gold-soft: rgba(122, 90, 31, 0.1);
+  --rose: #9C4236;
+  --rose-soft: rgba(156, 66, 54, 0.09);
+  --surface-alt: rgba(255, 255, 255, 0.42);
+  --border: rgba(40, 50, 42, 0.1);
+  --tile-border: rgba(255, 255, 255, 0.75);
+  --rim-lit: var(--gold);
+  --card-glow: rgba(255, 255, 255, 0.55);
+  --card-foot: rgba(255, 255, 255, 0.28);
+  --card-foot-line: rgba(40, 50, 42, 0.07);
+  --shadow-1: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(30, 48, 40, 0.05), 0 14px 28px -16px var(--card-shade);
+  --shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 2px 4px rgba(30, 48, 40, 0.06), 0 18px 32px -16px var(--card-shade);
   gap: 6px;
   min-height: 172px;
   padding: var(--space-5) var(--card-pad) 0;
   border-radius: 22px;
+  color: var(--text);
   background:
-    radial-gradient(130% 110% at 0% 0%, color-mix(in srgb, var(--card-tint) 30%, transparent), transparent 62%),
-    radial-gradient(80% 90% at 100% 0%, color-mix(in srgb, var(--card-tint) 12%, transparent), transparent 70%),
-    var(--glass-sheen),
-    var(--glass-1);
+    radial-gradient(120% 95% at 0% 0%, var(--card-glow), transparent 60%),
+    linear-gradient(150deg, var(--card-1) 0%, var(--card-2) 100%);
+  border-color: var(--tile-border);
 }
-.overview .wallet-card--income { --card-tint: var(--accent); }
-.overview .wallet-card--saved { --card-tint: var(--gold); }
-.overview .wallet-card--daily { --card-tint: color-mix(in srgb, var(--gold) 55%, var(--accent)); }
-.overview .wallet-card--budget { --card-tint: var(--rose); }
+.overview .wallet-card--income,
+.overview .wallet-card--daily {
+  --card-1: #D9E5DC;
+  --card-2: #B4CABB;
+  --card-shade: rgba(45, 85, 66, 0.3);
+  --surface: #CBDCD0;
+}
+.overview .wallet-card--saved,
+.overview .wallet-card--budget {
+  --card-1: #EFE2C7;
+  --card-2: #DBC499;
+  --card-shade: rgba(110, 82, 34, 0.26);
+  --surface: #ECDEC3;
+}
+/* At night: ivory type on both tones, and the glow turned right down. */
 [data-theme="dark"] .overview .wallet-card {
-  background:
-    radial-gradient(130% 110% at 0% 0%, color-mix(in srgb, var(--card-tint) 34%, transparent), transparent 64%),
-    radial-gradient(80% 90% at 100% 0%, color-mix(in srgb, var(--card-tint) 14%, transparent), transparent 70%),
-    var(--glass-sheen),
-    var(--glass-1);
+  --text: #F2EEE4;
+  --text-muted: rgba(242, 238, 228, 0.7);
+  --text-faint: rgba(242, 238, 228, 0.55);
+  --accent: #86C9AC;
+  --accent-soft: rgba(134, 201, 172, 0.13);
+  --gold: #D9BE88;
+  --gold-soft: rgba(217, 190, 136, 0.13);
+  --rose: #E39888;
+  --rose-soft: rgba(227, 152, 136, 0.13);
+  --surface-alt: rgba(255, 255, 255, 0.07);
+  --border: rgba(255, 255, 255, 0.09);
+  --tile-border: rgba(255, 255, 255, 0.1);
+  --card-glow: rgba(255, 255, 255, 0.07);
+  --card-foot: rgba(0, 0, 0, 0.14);
+  --card-foot-line: rgba(255, 255, 255, 0.05);
+  --shadow-1: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 30px -16px rgba(0, 0, 0, 0.7);
+  --shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 4px rgba(0, 0, 0, 0.3), 0 20px 34px -16px rgba(0, 0, 0, 0.75);
+}
+[data-theme="dark"] .overview .wallet-card--income,
+[data-theme="dark"] .overview .wallet-card--daily {
+  --card-1: #2B3F37;
+  --card-2: #1B2A25;
+  --surface: #23352E;
+}
+[data-theme="dark"] .overview .wallet-card--saved,
+[data-theme="dark"] .overview .wallet-card--budget {
+  --card-1: #463C2D;
+  --card-2: #2C251C;
+  --surface: #393025;
 }
 .overview .wallet-card .stat-tile__head { margin: 0; padding: 0; }
 .overview .wallet-card .stat-tile__label { color: var(--text-muted); }
+.overview .wallet-card .est-badge { border-color: var(--border); }
 /* The figure settles just above the strip. */
 .overview .wallet-card > .stat-tile__value,
 .overview .wallet-card > .stat-tile__figure,
@@ -7450,11 +7510,10 @@ html.has-sheet, html.has-sheet body { overflow: hidden; }
   min-height: 46px;
   margin: var(--space-3) calc(var(--card-pad) * -1) 0;
   padding: var(--space-2) var(--card-pad);
-  background: color-mix(in srgb, var(--text) 4.5%, transparent);
-  border-top: var(--hairline) solid var(--border);
+  background: var(--card-foot);
+  border-top: var(--hairline) solid var(--card-foot-line);
   border-radius: 0 0 22px 22px;
 }
-[data-theme="dark"] .wallet-card__foot { background: rgba(0, 0, 0, 0.2); border-top-color: rgba(255, 255, 255, 0.06); }
 .wallet-card__foot .stat-tile__delta { flex: 1; min-width: 0; }
 .wallet-card__foot .stat-tile__delta[hidden] { display: none; }
 .overview .wallet-card__foot .sparkline { flex: 0 0 64px; height: 20px; margin: 0; }
@@ -7489,7 +7548,7 @@ html.has-sheet, html.has-sheet body { overflow: hidden; }
     display: flex;
     gap: var(--space-3);
     margin: 0 -16px;
-    padding: 2px 16px 12px;
+    padding: 2px 16px 20px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory;
