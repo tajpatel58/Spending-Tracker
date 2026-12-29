@@ -7533,7 +7533,7 @@ html.has-sheet, html.has-sheet body { overflow: hidden; }
   .quick-actions { justify-content: space-around; }
 }
 
-/* Phones: the cards scroll sideways, one and a bit on screen, edge to edge. */
+/* Phones */
 @media (max-width: 560px) {
   .overview-hero { gap: var(--space-5); margin-top: 0; }
   .overview .page-heading { margin-bottom: var(--space-6); }
@@ -7544,29 +7544,21 @@ html.has-sheet, html.has-sheet body { overflow: hidden; }
   .overview .pace .hero-tile__chart { height: 104px; margin: 0 -4px; }
   .overview .pace .hero-tile__legend { padding-top: var(--space-2); }
 
-  .wallet {
-    display: flex;
-    gap: var(--space-3);
-    margin: 0 -16px;
-    padding: 2px 16px 20px;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x mandatory;
-    scroll-padding: 0 16px;
-    scrollbar-width: none;
-  }
-  .wallet::-webkit-scrollbar { display: none; }
+  /* The figure, the chart, the round actions, then the cards two by two. */
+  .overview-hero { grid-template-areas: "balance" "pace" "actions" "wallet"; }
+  .wallet { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .overview .wallet-card {
-    --card-pad: 16px;
-    flex: 0 0 min(66%, 260px);
-    min-height: 136px;
-    padding-top: 14px;
-    border-radius: 20px;
-    scroll-snap-align: start;
+    --card-pad: 14px;
+    gap: 4px;
+    min-height: 128px;
+    padding-top: 13px;
+    border-radius: 18px;
   }
-  .wallet-card__foot { min-height: 40px; margin-top: var(--space-3); padding: 6px var(--card-pad); border-radius: 0 0 20px 20px; }
+  .overview .wallet-card .stat-tile__head .stat-tile__delta--pill { padding: 2px 8px; }
+  .wallet-card__foot { gap: var(--space-2); min-height: 36px; margin-top: var(--space-2); padding: 5px var(--card-pad); border-radius: 0 0 18px 18px; }
   .overview .wallet-card .stat-tile__delta--truncate:not([hidden]) { display: block; white-space: nowrap; -webkit-line-clamp: unset; }
-  .overview .wallet-card__foot .sparkline { flex-basis: 52px; height: 18px; }
+  .overview .wallet-card__foot .sparkline { flex-basis: 40px; height: 16px; }
+  .overview .wallet-card .budget-strip { flex-basis: 52px; }
 
   .quick-actions { justify-content: space-between; gap: 0; padding: 0 var(--space-2); }
   .quick-action { font-size: var(--fs-small); }
