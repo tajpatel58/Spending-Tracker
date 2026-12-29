@@ -34,6 +34,7 @@ import {
 import { indexEvents } from './forecast.js';
 import { loadTripBudgets } from './trip-budgets.js';
 import { providePalette } from './palette.js';
+import { initQuickActions } from './quick-actions.js';
 import { accountById, finishLoading, openingSearch, showLoadError, state } from './state.js';
 import { initBudgetStrip, initPaceToggles, renderStats } from './stats.js';
 import { initSync } from './sync.js';
@@ -122,6 +123,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     initBudgetStrip();
     initPaceToggles();
     initBudgetEditor();
+    initQuickActions();
     loadMonthlyBudgets(); // this device's copy now, Supabase's when it arrives
     loadTripBudgets(() => scheduleRender('stats', 'trend', 'budget')); // trips' budgets for Holidays, likewise
 

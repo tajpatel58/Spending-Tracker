@@ -156,7 +156,7 @@ export function initSwipeStep(step, canStep) {
   let dx = 0;
   const neighbour = canStep;
   // Charts you drag along to read (the running total, the trend) keep the gesture for themselves.
-  const ignore = (el) => el.closest('.hero-tile__chart, .chart-tile__canvas-wrap--line, .people-chart__canvas, input, select, textarea, .chip-row, .table-scroll, .multiselect__panel');
+  const ignore = (el) => el.closest('.hero-tile__chart, .wallet, .chart-tile__canvas-wrap--line, .people-chart__canvas, input, select, textarea, .chip-row, .table-scroll, .multiselect__panel');
   // While the page is pulled sideways, clip what pokes out of the screen so the
   // browser doesn't treat it as a wider page (and zoom out to fit it).
   const swiping = (on) => document.documentElement.classList.toggle('is-swiping', on);

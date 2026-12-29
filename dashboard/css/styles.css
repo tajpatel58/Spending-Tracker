@@ -7280,3 +7280,258 @@ html.has-sheet, html.has-sheet body { overflow: hidden; }
   * { animation-duration: 0.001ms !important; animation-delay: 0s !important; transition-duration: 0.001ms !important; }
   @view-transition { navigation: none; }
 }
+/* ==========================================================================
+   Overview headline — a banking app's home screen: the month's total spend
+   as one large figure standing on the page, its running total charted
+   beside it, the other figures as a row of cards with a darker strip along
+   the foot, and round quick actions. Scoped to .overview so the Calendar
+   and Summary pages, which share the tile classes, keep their grids.
+   ========================================================================== */
+
+/* Desktop: figure and quick actions on the left, the chart filling the right,
+   the cards across the full width beneath. */
+.overview-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-areas: "balance pace" "actions pace" "wallet wallet";
+  grid-template-rows: auto 1fr auto;
+  gap: var(--space-8) var(--space-10);
+  align-items: start;
+  margin: var(--space-2) 0 var(--space-2);
+}
+
+/* The figure and the chart are on the page itself, not in cards: no glass, rim,
+   lift or sheen (they stay .tile so the entrance and the count-up still play). */
+.overview .balance,
+.overview .pace {
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.overview .balance::before, .overview .balance::after,
+.overview .pace::before, .overview .pace::after { content: none; }
+@media (hover: hover) {
+  .overview .balance:hover, .overview .pace:hover { transform: none; box-shadow: none; }
+}
+
+.overview .balance { grid-area: balance; gap: var(--space-2); }
+.balance__head { display: flex; align-items: center; gap: var(--space-3); }
+.overview .balance .stat-tile__label { font-size: 12px; letter-spacing: 0.18em; color: var(--text-muted); }
+/* The eye: discreet mode, as in the account menu (quick-actions.js). */
+.balance__eye {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: -6px 0;
+  padding: 0;
+  color: var(--text-faint);
+  background: none;
+  border: var(--hairline) solid transparent;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: color var(--transition), background-color var(--transition), border-color var(--transition), transform var(--motion-fast) var(--ease-out);
+}
+@media (hover: hover) {
+  .balance__eye:hover { color: var(--text); background: var(--glass-control); border-color: var(--border); }
+}
+.balance__eye:active { transform: scale(0.92); }
+.balance__eye:focus-visible { outline: 1.5px solid var(--ring); outline-offset: 2px; }
+[data-discreet] .balance__eye { color: var(--gold-strong); }
+.overview .balance .stat-tile__value--hero {
+  margin: var(--space-1) 0 var(--space-1);
+  font-size: 76px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+.overview .balance .hero-tile__meta { gap: 6px 10px; align-items: center; }
+/* The change on last month leads as a pill and the line wraps on narrow
+   screens, so the parts are spaced apart rather than joined by dots. */
+.overview .balance .hero-tile__meta > :not([hidden]) ~ :not([hidden])::before { content: none; }
+.overview .balance .hero-tile__meta { column-gap: var(--space-3); }
+.overview .balance .include-toggles { align-self: flex-start; margin: var(--space-1) 0 0; }
+
+/* The running total: borderless, filling its column, legend beneath on the right. */
+.overview .pace { grid-area: pace; align-self: stretch; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; }
+.overview .pace .hero-tile__chart { flex: 1; height: auto; min-height: 210px; margin: 0 -6px; }
+.overview .pace .hero-tile__legend { justify-content: flex-end; padding-top: var(--space-3); }
+
+/* ---- Round quick actions: a glass disc over its name ---- */
+.quick-actions { grid-area: actions; display: flex; align-items: flex-start; gap: var(--space-6); }
+.quick-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 56px;
+  padding: 0;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-decoration: none;
+  background: none;
+  border: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--transition);
+}
+.quick-action__disc {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  color: var(--text);
+  background: var(--glass-sheen), var(--glass-2);
+  border: var(--hairline) solid var(--tile-border);
+  border-radius: 50%;
+  box-shadow: var(--shadow-1);
+  transition: color var(--transition), border-color var(--transition), box-shadow var(--transition-lift), transform var(--motion-fast) var(--ease-out);
+}
+@media (hover: hover) {
+  .quick-action:hover { color: var(--text); }
+  .quick-action:hover .quick-action__disc { color: var(--gold-strong); border-color: color-mix(in srgb, var(--gold) 55%, transparent); box-shadow: var(--shadow-hover); transform: translateY(-2px); }
+}
+.quick-action:active .quick-action__disc { transform: scale(0.93); }
+.quick-action:focus-visible { outline: none; }
+.quick-action:focus-visible .quick-action__disc { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ring); }
+
+/* ---- The cards ---- */
+.wallet {
+  grid-area: wallet;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+/* Each card is the glass with a wash of its own colour lit from the top left,
+   the way light catches a metal card. */
+.overview .wallet-card {
+  --card-tint: var(--gold);
+  --card-pad: 22px;
+  gap: 6px;
+  min-height: 172px;
+  padding: var(--space-5) var(--card-pad) 0;
+  border-radius: 22px;
+  background:
+    radial-gradient(130% 110% at 0% 0%, color-mix(in srgb, var(--card-tint) 30%, transparent), transparent 62%),
+    radial-gradient(80% 90% at 100% 0%, color-mix(in srgb, var(--card-tint) 12%, transparent), transparent 70%),
+    var(--glass-sheen),
+    var(--glass-1);
+}
+.overview .wallet-card--income { --card-tint: var(--accent); }
+.overview .wallet-card--saved { --card-tint: var(--gold); }
+.overview .wallet-card--daily { --card-tint: color-mix(in srgb, var(--gold) 55%, var(--accent)); }
+.overview .wallet-card--budget { --card-tint: var(--rose); }
+[data-theme="dark"] .overview .wallet-card {
+  background:
+    radial-gradient(130% 110% at 0% 0%, color-mix(in srgb, var(--card-tint) 34%, transparent), transparent 64%),
+    radial-gradient(80% 90% at 100% 0%, color-mix(in srgb, var(--card-tint) 14%, transparent), transparent 70%),
+    var(--glass-sheen),
+    var(--glass-1);
+}
+.overview .wallet-card .stat-tile__head { margin: 0; padding: 0; }
+.overview .wallet-card .stat-tile__label { color: var(--text-muted); }
+/* The figure settles just above the strip. */
+.overview .wallet-card > .stat-tile__value,
+.overview .wallet-card > .stat-tile__figure,
+.overview .wallet-card > .stat-tile__row { margin-top: auto; }
+/* The strip along the foot: the note, and the sparkline at the right. */
+.wallet-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 46px;
+  margin: var(--space-3) calc(var(--card-pad) * -1) 0;
+  padding: var(--space-2) var(--card-pad);
+  background: color-mix(in srgb, var(--text) 4.5%, transparent);
+  border-top: var(--hairline) solid var(--border);
+  border-radius: 0 0 22px 22px;
+}
+[data-theme="dark"] .wallet-card__foot { background: rgba(0, 0, 0, 0.2); border-top-color: rgba(255, 255, 255, 0.06); }
+.wallet-card__foot .stat-tile__delta { flex: 1; min-width: 0; }
+.wallet-card__foot .stat-tile__delta[hidden] { display: none; }
+.overview .wallet-card__foot .sparkline { flex: 0 0 64px; height: 20px; margin: 0; }
+/* Over budget: the biggest overspend on the strip, in place of the note. */
+.overview .wallet-card__foot .over-list { flex: 1; min-width: 0; height: auto; grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
+.overview .wallet-card__foot .over-list li:nth-child(n + 2) { display: none; }
+.overview .wallet-card .budget-strip { margin-bottom: 8px; }
+
+.overview .overview-hero + .section-eyebrow { margin-top: var(--space-10); }
+
+/* Narrower desktops and tablets: everything stacks, the cards two by two. */
+@media (max-width: 900px) {
+  .overview-hero { grid-template-columns: minmax(0, 1fr); grid-template-areas: "balance" "pace" "wallet" "actions"; grid-template-rows: none; gap: var(--space-6); }
+  .overview .pace .hero-tile__chart { flex: none; height: 180px; min-height: 0; }
+  .overview .pace .hero-tile__legend { justify-content: flex-start; }
+  .wallet { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quick-actions { justify-content: space-around; }
+}
+
+/* Phones: the cards scroll sideways, one and a bit on screen, edge to edge. */
+@media (max-width: 560px) {
+  .overview-hero { gap: var(--space-5); margin-top: 0; }
+  .overview .page-heading { margin-bottom: var(--space-6); }
+  .overview .balance { gap: 6px; }
+  .overview .balance .stat-tile__label { font-size: var(--fs-micro); }
+  .overview .balance .stat-tile__value--hero { margin: 2px 0; font-size: calc(var(--fs-hero) * 1.4); letter-spacing: -0.035em; }
+  .overview .balance .include-toggles { margin: 0; }
+  .overview .pace .hero-tile__chart { height: 104px; margin: 0 -4px; }
+  .overview .pace .hero-tile__legend { padding-top: var(--space-2); }
+
+  .wallet {
+    display: flex;
+    gap: var(--space-3);
+    margin: 0 -16px;
+    padding: 2px 16px 12px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 16px;
+    scrollbar-width: none;
+  }
+  .wallet::-webkit-scrollbar { display: none; }
+  .overview .wallet-card {
+    --card-pad: 16px;
+    flex: 0 0 min(66%, 260px);
+    min-height: 136px;
+    padding-top: 14px;
+    border-radius: 20px;
+    scroll-snap-align: start;
+  }
+  .wallet-card__foot { min-height: 40px; margin-top: var(--space-3); padding: 6px var(--card-pad); border-radius: 0 0 20px 20px; }
+  .overview .wallet-card .stat-tile__delta--truncate:not([hidden]) { display: block; white-space: nowrap; -webkit-line-clamp: unset; }
+  .overview .wallet-card__foot .sparkline { flex-basis: 52px; height: 18px; }
+
+  .quick-actions { justify-content: space-between; gap: 0; padding: 0 var(--space-2); }
+  .quick-action { font-size: var(--fs-small); }
+  .quick-action__disc { width: 56px; height: 56px; }
+
+  /* Transactions: no card round the list; each transaction is its own glass
+     row, with the day headings and the sort bar sitting between them. */
+  .overview .table-tile { background: none; border: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .overview .table-tile::before, .overview .table-tile::after { content: none; }
+  .overview .table-tile__header { padding: 0 2px 12px; }
+  .overview .table-tile .chip-row { padding: 0 2px var(--space-3); }
+  .overview .tx-table thead tr { padding: 0 6px; background: var(--glass-control); border: var(--hairline) solid var(--tile-border); border-radius: var(--radius-sm); }
+  .overview .tx-table tbody tr.tx-group,
+  .overview .tx-table tbody tr.tx-group td { border: none; }
+  .overview .tx-table tbody tr.tx-group td { padding: var(--space-5) 4px var(--space-2); }
+  .overview .tx-table tbody tr:not(.tx-group) {
+    margin-bottom: var(--space-2);
+    padding: 10px 14px 10px 10px;
+    background: var(--glass-sheen), var(--glass-1);
+    border: var(--hairline) solid var(--tile-border);
+    border-radius: 18px;
+    box-shadow: var(--control-shine); /* no drop shadow: the list clips at its edges for the swipe actions, which would cut it off */
+  }
+  .overview .tx-table tbody tr:not(.tx-group):last-child { border-bottom: var(--hairline) solid var(--tile-border); }
+  .overview .tx-avatar { width: 38px; height: 38px; }
+  .overview .table-tile__footer { padding: var(--space-2) 4px 0; border-top: none; }
+}
