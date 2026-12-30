@@ -8,7 +8,8 @@
  * control does:
  *   Find    — quick find (⌘K, palette.js)
  *   Budgets — Budget vs Actual's pencil (budget-editor.js), scrolled into view
- *   Export  — the transactions table's CSV export (table.js)
+ *   Transactions — scrolls down to the transactions list, its heading
+ *                  just clear of the sticky top bar
  *   Ask     — a plain link to the Assistant
  * ---------------------------------------------------------------------
  */
@@ -25,7 +26,20 @@ const ACTIONS = {
     tile.scrollIntoView({ block: 'center', behavior: motion.reduced() ? 'auto' : 'smooth' });
     tile.querySelector('[data-edit-budget]')?.click();
   },
-  export: () => document.getElementById('export-table')?.click(),
+  transactions: () => {
+    const tile = document.querySelector('.table-tile');
+    if (!tile) return;
+    const heading = tile.previousElementSibling?.matches('.section-eyebrow') ? tile.previousElementSibling : tile;
+    const barBottom = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+    // Measured from the layout, not the screen: below the fold the heading
+    // still carries its entrance offset (motion.js), which would overshoot.
+    let top = 0;
+    for (let el = heading; el; el = el.offsetParent) top += el.offsetTop;
+    window.scrollTo({
+      top: top - Math.max(barBottom, 0) - 16,
+      behavior: motion.reduced() ? 'auto' : 'smooth',
+    });
+  },
 };
 
 /** Keeps the eye's label in step with discreet mode, however it was switched. */
